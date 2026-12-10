@@ -12,6 +12,7 @@ import { PageView } from './render/PageView'
 import { AppShell } from './shell/AppShell'
 import { Login } from './shell/Login'
 import './regions'
+import './items'
 
 const queryClient = new QueryClient()
 
