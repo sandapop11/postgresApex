@@ -87,7 +87,8 @@ func TestPrintRoute(t *testing.T) {
 		!strings.Contains(string(body), "12,34,567.50 2081-01-01 by alice x=9") {
 		t.Fatalf("print %d %v\n%s", res.StatusCode, res.Header, body)
 	}
-	for path, want := range map[string]int{"/app/100/print/nope": 404, "/app/999/print/card": 404, "/app/x/print/card": 400} {
+	for path, want := range map[string]int{"/app/100/print/nope": 404, "/app/999/print/card": 404, "/app/x/print/card": 400,
+		"/app/100/print/secret_card": 403} {
 		if res := e.do("GET", "/api/w/"+ws.Name+path, "", c, false); res.StatusCode != want {
 			t.Errorf("%s: %d want %d", path, res.StatusCode, want)
 		}

@@ -344,6 +344,11 @@ func TestDemoApp(t *testing.T) {
 			t.Errorf("job card lacks %q:\n%s", want, html)
 		}
 	}
+	// It shows the price, so it needs CostPrice_View like the price columns.
+	out, err := print.Render(ctx, d.eng, viewer, 100, "job_card", map[string]string{"P3_ID": "1"})
+	if status, _, _ := runtime.UserError(err, false); !errors.Is(err, runtime.ErrForbidden) || status != http.StatusForbidden || out != nil {
+		t.Fatalf("viewer job card: %v (%d) %d bytes", err, status, len(out))
+	}
 }
 
 func atoi(t *testing.T, s string) int {

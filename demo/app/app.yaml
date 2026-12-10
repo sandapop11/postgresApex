@@ -30,6 +30,7 @@ lovs:
 print_templates:
   job_card:
     page_size: A5
+    auth_key: CostPrice_View # shows the estimate price
     data_sql: |
       select o.id, c.name as customer, c.phone, c.city, t.name as jewelry_type, s.name as status,
              o.order_date, o.delivery_date, o.estimate_price, o.gold_karat, o.photo_file_id, o.remarks,

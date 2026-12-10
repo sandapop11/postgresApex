@@ -266,8 +266,8 @@ func writeApp(ctx context.Context, tx pgx.Tx, wsID int64, app *meta.App) error {
 	}
 	for _, name := range sortedKeys(app.PrintTemplates) {
 		pt := app.PrintTemplates[name]
-		b.exec(`insert into apx.print_template(app_id, name, data_sql, template_html, page_size)
-			values ($1, $2, $3, $4, $5)`, app.ID, name, pt.DataSQL, pt.TemplateHTML, pt.PageSize)
+		b.exec(`insert into apx.print_template(app_id, name, data_sql, template_html, page_size, auth_key)
+			values ($1, $2, $3, $4, $5, $6)`, app.ID, name, pt.DataSQL, pt.TemplateHTML, pt.PageSize, pt.AuthKey)
 	}
 
 	for _, no := range sortedPageNos(app.Pages) {

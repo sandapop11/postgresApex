@@ -21,6 +21,9 @@
 //	item date          {calendar: ad|bs|both, with_time}
 //	item select/popup_lov {parent_items}
 //
+// Print templates: {data_sql, template_html, page_size, auth_key}; auth_key
+// is checked like a page's (print.Render).
+//
 // Conditions: {type: always|button|item_not_null|item_null|item_equals|sql_exists,
 // value, sql}; item_equals uses value "P1_X=val".
 package meta
@@ -215,4 +218,5 @@ type PrintTemplate struct {
 	DataSQL      string `json:"data_sql" yaml:"data_sql,omitempty" db:"data_sql"`
 	TemplateHTML string `json:"template_html" yaml:"template_html,omitempty" db:"template_html"`
 	PageSize     string `json:"page_size" yaml:"page_size,omitempty" db:"page_size"`
+	AuthKey      string `json:"auth_key" yaml:"auth_key,omitempty" db:"auth_key"`
 }

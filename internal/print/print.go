@@ -120,8 +120,10 @@ type data struct {
 	Today  string
 }
 
-// Render runs the app's print template: DataSQL (binds from params and the
-// session) in a workspace transaction, then the html/template with
+// Render runs the app's print template: the app's and the template's auth
+// keys must allow the session (else runtime.ErrForbidden, as for pages);
+// then DataSQL (binds from params and the session) in a workspace
+// transaction, then the html/template with
 // {Rows, Row, Params, Today} and the funcs lakh, bsdate and image. The
 // result is a complete HTML document that opens the print dialog on load.
 func Render(ctx context.Context, e *runtime.Engine, s *auth.Session, appID int, name string, params map[string]string) ([]byte, error) {
@@ -135,6 +137,9 @@ func Render(ctx context.Context, e *runtime.Engine, s *auth.Session, appID int, 
 	pt := app.PrintTemplates[name]
 	if pt == nil {
 		return nil, fmt.Errorf("print template %q: %w", name, meta.ErrNotFound)
+	}
+	if !auth.Allowed(s.Permissions, pt.AuthKey) {
+		return nil, runtime.ErrForbidden
 	}
 	funcs := template.FuncMap{
 		"lakh":   Lakh,

@@ -56,6 +56,15 @@ func TestRender(t *testing.T) {
 	if _, err := print.Render(ctx, eng, s, 100, "nope", nil); !errors.Is(err, meta.ErrNotFound) {
 		t.Fatalf("unknown template: %v", err)
 	}
+
+	// A template's auth_key is checked like a page's.
+	if out, err := print.Render(ctx, eng, s, 100, "secret_card", nil); !errors.Is(err, runtime.ErrForbidden) || out != nil {
+		t.Fatalf("secret_card without Admin: %q %v", out, err)
+	}
+	s.Permissions = map[string]bool{"Admin": true}
+	if out, err := print.Render(ctx, eng, s, 100, "secret_card", nil); err != nil || !strings.Contains(string(out), "top secret") {
+		t.Fatalf("secret_card with Admin: %q %v", out, err)
+	}
 }
 
 func TestLakh(t *testing.T) {

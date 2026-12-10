@@ -24,6 +24,7 @@ nav:
 app_items: [G_STORE]
 print_templates:
   job_card:
+    auth_key: CostPrice_View
     data_sql: select * from orders where id = :P3_ID::int
     template_html: "<h1>{{.Row.id}}</h1>"
     page_size: A5

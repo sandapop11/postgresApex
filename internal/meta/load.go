@@ -248,7 +248,7 @@ func LoadApp(ctx context.Context, q Querier, workspace string, appID int) (*App,
 	}
 
 	tmpls, err := queryAll[PrintTemplate](ctx, q, `
-		select name, data_sql, template_html, page_size from apx.print_template where app_id = $1`, appID)
+		select name, data_sql, template_html, page_size, auth_key from apx.print_template where app_id = $1`, appID)
 	if err != nil {
 		return nil, err
 	}
