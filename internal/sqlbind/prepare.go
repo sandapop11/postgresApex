@@ -1,0 +1,61 @@
+package sqlbind
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strconv"
+	"sync"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// probed caches, per source SQL, the bind names Postgres could not type
+// (bound as text). Metadata SQL is static, so each source is probed once.
+var probed sync.Map // string -> map[string]bool
+
+var paramRE = regexp.MustCompile(`parameter \$(\d+)`)
+
+// Prepare translates src like Translate, but binds whose type Postgres cannot
+// infer from context (e.g. only used in ":X is null") are emitted as
+// $n::text. The first time a src is seen it is probed with a Parse/Describe
+// inside a savepoint of tx, so a failed probe never aborts tx.
+func Prepare(ctx context.Context, tx pgx.Tx, src string) (sql string, names []string, err error) {
+	if v, ok := probed.Load(src); ok {
+		return translate(src, v.(map[string]bool))
+	}
+	text := map[string]bool{}
+	for {
+		sql, names, err = translate(src, text)
+		if err != nil {
+			return "", nil, err
+		}
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		_, perr := sp.Conn().PgConn().Prepare(ctx, "", sql, nil)
+		if perr == nil {
+			if err := sp.Commit(ctx); err != nil {
+				return "", nil, err
+			}
+			probed.Store(src, text)
+			return sql, names, nil
+		}
+		if err := sp.Rollback(ctx); err != nil {
+			return "", nil, err
+		}
+		var pgErr *pgconn.PgError
+		if errors.As(perr, &pgErr) && (pgErr.Code == "42P18" || pgErr.Code == "42P08") {
+			if m := paramRE.FindStringSubmatch(pgErr.Message); m != nil {
+				k, _ := strconv.Atoi(m[1])
+				if k >= 1 && k <= len(names) && !text[names[k-1]] {
+					text[names[k-1]] = true
+					continue
+				}
+			}
+		}
+		return "", nil, perr
+	}
+}
