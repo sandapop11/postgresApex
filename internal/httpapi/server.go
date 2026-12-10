@@ -24,6 +24,8 @@ type Deps struct {
 	Files  *files.Store
 	Web    fs.FS // embedded SPA (web/dist); nil serves API only
 	Dev    bool
+	// DevEvents, with Dev, serves GET /api/dev/events (hot reload, `apx dev`).
+	DevEvents *DevEvents
 }
 
 type server struct {
@@ -57,10 +59,16 @@ func (s *server) routes() {
 	// no custom header possible, so they stay exempt from the CSRF header.
 	s.mux.HandleFunc("GET /api/w/{ws}/files/{id}", s.withSession(s.handleFileDownload))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/print/{name}", s.withSession(s.handlePrint))
+	if s.devEvents() {
+		s.mux.HandleFunc("GET /api/dev/events", s.handleDevEvents)
+	}
 	if s.Web != nil {
 		s.mux.Handle("GET /", spaHandler(s.Web))
 	}
 }
+
+// devEvents reports whether the dev event stream is served.
+func (s *server) devEvents() bool { return s.Dev && s.DevEvents != nil }
 
 // csrf requires X-APX-Request: 1 on every state-changing request. Browsers
 // cannot add custom headers to cross-site form posts without CORS approval.

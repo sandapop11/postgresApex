@@ -1,0 +1,22 @@
+no: 1
+alias: home
+title: Home
+regions:
+  - static_id: welcome
+    type: static
+    title: Welcome
+    settings:
+      template: |-
+        Welcome, &APP_USER.! This is the APX demo ERP for a jewelry workshop.
+        Open Orders to browse, create and track orders through the workshop.
+  - static_id: by_status
+    type: chart
+    title: Orders by status
+    source_type: sql
+    source: |
+      select s.name as status, count(o.id) as orders
+        from order_status s
+        left join orders o on o.status_id = s.id
+       group by s.id, s.name, s.seq
+       order by s.seq
+    settings: {chart_type: bar, label_column: status, value_columns: [orders]}

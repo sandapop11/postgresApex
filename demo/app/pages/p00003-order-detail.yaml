@@ -1,0 +1,65 @@
+no: 3
+alias: order-detail
+title: Order detail
+parent_page: 2
+regions:
+  - static_id: summary
+    type: report
+    title: Order
+    col_span: 8
+    source_type: sql
+    source: |
+      select id, customer, phone, city, jewelry_type, status, order_date, order_date as order_date_bs,
+             delivery_date, gold_karat, estimate_price, remarks
+        from v_order_list
+       where id = :P3_ID::int
+    columns:
+      - {name: id, heading: "Order #"}
+      - {name: customer, heading: Customer}
+      - {name: phone, heading: Phone}
+      - {name: city, heading: City}
+      - {name: jewelry_type, heading: Type}
+      - {name: status, heading: Status}
+      - {name: order_date, heading: Order date (AD), format: date}
+      - {name: order_date_bs, heading: Order date (BS), format: date_bs}
+      - {name: delivery_date, heading: Delivery, format: date}
+      - {name: gold_karat, heading: Karat}
+      - {name: estimate_price, heading: Estimate, format: money, auth_key: CostPrice_View}
+      - {name: remarks, heading: Remarks}
+  - static_id: photo
+    type: static
+    title: Photo
+    col_span: 4
+  - static_id: history
+    type: report
+    title: Status history
+    source_type: sql
+    source: |
+      select l.changed_at, s.name as status, c.name as craftsman, l.gold_wt_issued, l.note, l.changed_by
+        from order_status_log l
+        join order_status s on s.id = l.status_id
+        left join craftsman c on c.id = l.craftsman_id
+       where l.order_id = :P3_ID::int
+       order by l.changed_at desc, l.id desc
+    columns:
+      - {name: changed_at, heading: When, format: datetime}
+      - {name: status, heading: Status}
+      - {name: craftsman, heading: Craftsman}
+      - {name: gold_wt_issued, heading: Gold issued (g), format: "number:3"}
+      - {name: note, heading: Note}
+      - {name: changed_by, heading: By}
+items:
+  - {name: P3_ID, type: hidden}
+  - {name: P3_PHOTO, type: display_image, label: Photo, region_static_id: photo}
+computations:
+  - {static_id: photo, item_name: P3_PHOTO, point: load, type: sql, expression: "select photo_file_id::text from orders where id = :P3_ID::int"}
+buttons:
+  - {static_id: EDIT, label: Edit, action: redirect, target: {page: 4, items: {P4_ID: "&P3_ID."}}, auth_key: Order_Edit}
+  - {static_id: UPDATE_STATUS, label: Update status, action: redirect, hot: true, target: {page: 5, items: {P5_ID: "&P3_ID."}}, auth_key: Order_UpdateStatus}
+  - {static_id: PRINT, label: Print job card, action: redirect, target: {url: "print:job_card?P3_ID=&P3_ID."}, auth_key: CostPrice_View}
+dynamic_actions:
+  - static_id: dialog_closed
+    event: dialog_closed
+    selector: {type: page}
+    actions:
+      - {action: refresh, settings: {regions: [summary, history]}}

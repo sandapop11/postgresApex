@@ -9,10 +9,18 @@ import { Notifications } from '@mantine/notifications'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter } from 'react-router-dom'
 import { AppRoutes } from './AppRoutes'
+import { startDevReload } from './devReload'
+import { notify } from './render/ui'
 import './regions'
 import './items'
 
 const queryClient = new QueryClient()
+
+// Hot reload: in Vite dev builds, or when the server runs `apx dev` (its /me says so), re-render on app changes.
+startDevReload(queryClient, {
+  immediate: import.meta.env.DEV,
+  onError: (msg) => notify(`App import failed: ${msg}`, 'red'),
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

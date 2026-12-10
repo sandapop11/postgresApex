@@ -1,0 +1,46 @@
+no: 4
+alias: order-form
+title: Order
+mode: modal
+parent_page: 2
+auth_key: Order_Edit
+regions:
+  - static_id: order
+    type: form
+    title: Order
+    settings: {table: orders, pk_column: id}
+items:
+  - {name: P4_ID, type: hidden, region_static_id: order, source_type: column, source: id}
+  - {name: P4_CUSTOMER, type: popup_lov, label: Customer, lov_name: customers, region_static_id: order, source_type: column, source: customer_id}
+  - {name: P4_TYPE, type: select, label: Type, lov_name: jewelry_types, region_static_id: order, source_type: column, source: jewelry_type_id}
+  - {name: P4_ORDER_DATE, type: date, label: Order date, required: true, region_static_id: order, source_type: column, source: order_date, settings: {calendar: both}}
+  - {name: P4_DELIVERY_DATE, type: date, label: Delivery date, region_static_id: order, source_type: column, source: delivery_date, settings: {calendar: both}}
+  - {name: P4_PRICE, type: number, label: Estimate price, region_static_id: order, source_type: column, source: estimate_price, settings: {decimals: 2}, auth_key: CostPrice_View}
+  - {name: P4_KARAT, type: radio, label: Gold karat, lov_name: karat, default_value: "22", region_static_id: order, source_type: column, source: gold_karat}
+  - {name: P4_PHOTO, type: file, label: Photo, region_static_id: order, source_type: column, source: photo_file_id}
+  - {name: P4_REMARKS, type: textarea, label: Remarks, region_static_id: order, source_type: column, source: remarks}
+buttons:
+  - {static_id: CREATE, label: Create, hot: true, condition: {type: item_null, value: P4_ID}}
+  - {static_id: SAVE, label: Save, hot: true, condition: {type: item_not_null, value: P4_ID}}
+validations:
+  - {static_id: customer_required, item_name: P4_CUSTOMER, type: required, message: Customer is required}
+  - static_id: delivery_after_order
+    item_name: P4_DELIVERY_DATE
+    type: sql_error
+    expression: >-
+      select case when :P4_DELIVERY_DATE::date < :P4_ORDER_DATE::date
+      then 'Delivery date must not be before the order date' end
+processes:
+  - {static_id: fetch, point: load, type: form_fetch, settings: {table: orders, pk_column: id, pk_item: P4_ID}}
+  - static_id: default_date
+    point: load
+    type: sql
+    settings:
+      sql: "select coalesce(:P4_ORDER_DATE, current_date::text) as p4_order_date"
+      items_to_return: [P4_ORDER_DATE]
+  - static_id: dml
+    point: submit
+    type: form_dml
+    settings: {table: orders, pk_column: id, pk_item: P4_ID, create_button: CREATE, save_button: SAVE}
+    success_message: Order saved
+  - {static_id: close, point: submit, type: close_dialog}

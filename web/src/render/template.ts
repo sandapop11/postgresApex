@@ -1,6 +1,13 @@
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => ESC[c])
 
+/** Page values plus the built-ins templates may use (APP_USER, APP_ID, APP_PAGE_ID); built-ins win. */
+export function templateValues(
+  page: { user?: string; app_id: number; page_no: number }, values: Record<string, string>,
+): Record<string, string> {
+  return { ...values, APP_USER: page.user ?? '', APP_ID: String(page.app_id), APP_PAGE_ID: String(page.page_no) }
+}
+
 /**
  * Replace `&ITEM.` with the item's value and `#COL#` with the row's column
  * (both case-insensitive). Unknown items become empty; unknown columns are

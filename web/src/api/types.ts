@@ -89,6 +89,8 @@ export interface ClientPage {
   page_no: number
   title: string
   mode: string
+  /** APP_USER, for templates (&APP_USER.). */
+  user?: string
   breadcrumb: Crumb[]
   regions: ClientRegion[]
   items: ClientItem[]
@@ -167,6 +169,8 @@ export interface Me {
   username: string
   workspace: string
   permissions: string[]
+  /** Set when the server streams /api/dev/events (apx dev). */
+  dev_events?: boolean
 }
 
 export interface NavEntry {

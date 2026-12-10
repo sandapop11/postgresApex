@@ -20,6 +20,7 @@ type ClientPage struct {
 	PageNo         int               `json:"page_no"`
 	Title          string            `json:"title"`
 	Mode           string            `json:"mode"`
+	User           string            `json:"user"` // APP_USER, for client templates (&APP_USER.)
 	Breadcrumb     []Crumb           `json:"breadcrumb"`
 	Regions        []ClientRegion    `json:"regions"`
 	Items          []ClientItem      `json:"items"`
@@ -433,7 +434,7 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 	}
 
 	cp := &ClientPage{AppID: p.app.ID, PageNo: p.page.No, Title: p.page.Title, Mode: p.page.Mode,
-		Breadcrumb: p.breadcrumb(), Regions: []ClientRegion{}, Items: []ClientItem{},
+		User: p.s.Username, Breadcrumb: p.breadcrumb(), Regions: []ClientRegion{}, Items: []ClientItem{},
 		Buttons: []ClientButton{}, DynamicActions: []ClientDA{}, Values: map[string]string{},
 		JS: p.page.JS, CSS: p.page.CSS}
 

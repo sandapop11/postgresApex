@@ -7,6 +7,7 @@
 //	apx user add <workspace> <username> [group ...]   (password read from stdin)
 //	apx group grant <workspace> <group> <PERMISSION_KEY ...>
 //	apx serve
+//	apx dev <workspace> <dir>   (serve with APX_DEV=1, re-import dir on change)
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -45,7 +47,8 @@ const usage = `usage:
   apx export <workspace> <appID> <dir>
   apx user add <workspace> <username> [group ...]   (password from stdin)
   apx group grant <workspace> <group> <PERMISSION_KEY ...>
-  apx serve`
+  apx serve
+  apx dev <workspace> <dir>   (serve in dev mode, hot-reload the app in dir)`
 
 func main() {
 	if err := run(context.Background(), config.Load(), os.Args[1:]); err != nil {
@@ -118,20 +121,22 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		if len(args) < 4 || args[1] != "add" {
 			return errUsage
 		}
-		pw, err := bufio.NewReader(os.Stdin).ReadString('\n')
-		if err != nil && pw == "" {
-			return errors.New("password must be given on stdin")
-		}
-		pw = strings.TrimRight(pw, "\r\n")
-		if pw == "" {
-			return errors.New("empty password")
+		pw, err := readPassword(os.Stdin)
+		if err != nil {
+			return err
 		}
 		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
 			return addUser(ctx, admin, args[2], args[3], pw, args[4:])
 		})
 
 	case "serve":
-		return serve(ctx, cfg)
+		return serve(ctx, cfg, nil)
+
+	case "dev":
+		if len(args) != 3 {
+			return errUsage
+		}
+		return dev(ctx, cfg, args[1], args[2])
 
 	case "group":
 		if len(args) < 5 || args[1] != "grant" {
@@ -142,6 +147,22 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		})
 	}
 	return errUsage
+}
+
+// readPassword reads the first line of r as a password. The line ending
+// and a leading UTF-8 byte order mark (PowerShell 5.1 may add one when
+// piping to a native program) are not part of it.
+func readPassword(r io.Reader) (string, error) {
+	pw, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil && pw == "" {
+		return "", errors.New("password must be given on stdin")
+	}
+	pw = strings.TrimPrefix(pw, "\ufeff")
+	pw = strings.TrimRight(pw, "\r\n")
+	if pw == "" {
+		return "", errors.New("empty password")
+	}
+	return pw, nil
 }
 
 func need(v, name string) string {
@@ -221,7 +242,9 @@ func ensureGroup(ctx context.Context, tx pgx.Tx, ws, group string) (int64, error
 	return gid, err
 }
 
-func serve(ctx context.Context, cfg config.Config) error {
+// serve runs the HTTP server. devSetup, if not nil (apx dev), is called
+// with the metadata cache and returns the dev event hub to serve.
+func serve(ctx context.Context, cfg config.Config, devSetup func(*meta.Cache) *httpapi.DevEvents) error {
 	dsn := need(cfg.DSN, "APX_DSN")
 	if cfg.WorkspaceSecret == "" {
 		return errors.New("APX_WORKSPACE_SECRET (or APX_GATEWAY_PASSWORD) must be set")
@@ -249,13 +272,18 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 	}()
 
+	var events *httpapi.DevEvents
+	if devSetup != nil {
+		events = devSetup(cache)
+	}
 	handler := httpapi.New(httpapi.Deps{
-		Auth:   auth.NewService(pool, ws),
-		Cache:  cache,
-		Engine: runtime.NewEngine(pool, ws, cache, cfg.Dev),
-		Files:  files.NewStore(pool, cfg.FilesDir),
-		Web:    webFS(),
-		Dev:    cfg.Dev,
+		Auth:      auth.NewService(pool, ws),
+		Cache:     cache,
+		Engine:    runtime.NewEngine(pool, ws, cache, cfg.Dev),
+		Files:     files.NewStore(pool, cfg.FilesDir),
+		Web:       webFS(),
+		Dev:       cfg.Dev,
+		DevEvents: events,
 	})
 	srv := &http.Server{
 		Addr:              cfg.Listen,

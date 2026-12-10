@@ -43,7 +43,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Name: cookieName, Value: token, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: !s.Dev,
 	})
-	writeJSON(w, http.StatusOK, meBody(sess))
+	writeJSON(w, http.StatusOK, s.meBody(sess))
 }
 
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -59,16 +59,20 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	writeJSON(w, http.StatusOK, meBody(sess))
+	writeJSON(w, http.StatusOK, s.meBody(sess))
 }
 
-func meBody(sess *auth.Session) map[string]any {
+func (s *server) meBody(sess *auth.Session) map[string]any {
 	perms := make([]string, 0, len(sess.Permissions))
 	for k := range sess.Permissions {
 		perms = append(perms, k)
 	}
 	sort.Strings(perms)
-	return map[string]any{"username": sess.Username, "workspace": sess.Workspace, "permissions": perms}
+	b := map[string]any{"username": sess.Username, "workspace": sess.Workspace, "permissions": perms}
+	if s.devEvents() {
+		b["dev_events"] = true // the SPA subscribes to /api/dev/events
+	}
+	return b
 }
 
 // NavNode is a navigation entry with its visible children.

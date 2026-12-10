@@ -27,15 +27,22 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, nil)
+}
+
+// newEnvWith is newEnv with a dev-mode event hub (nil: none).
+func newEnvWith(t *testing.T, hub *httpapi.DevEvents) *env {
+	t.Helper()
 	tdb := testdb.New(t)
 	cache := meta.NewCache(tdb.Gateway)
 	svc := auth.NewService(tdb.Gateway, tdb.WS)
 	h := httpapi.New(httpapi.Deps{
-		Auth:   svc,
-		Cache:  cache,
-		Engine: runtime.NewEngine(tdb.Gateway, tdb.WS, cache, true),
-		Files:  files.NewStore(tdb.Gateway, t.TempDir()),
-		Dev:    true,
+		Auth:      svc,
+		Cache:     cache,
+		Engine:    runtime.NewEngine(tdb.Gateway, tdb.WS, cache, true),
+		Files:     files.NewStore(tdb.Gateway, t.TempDir()),
+		Dev:       true,
+		DevEvents: hub,
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)

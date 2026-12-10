@@ -1,11 +1,12 @@
 import { Paper, Title } from '@mantine/core'
 import { usePage } from '../render/PageView'
-import { substitute } from '../render/template'
+import { substitute, templateValues } from '../render/template'
 import type { RegionProps } from '../render/registry'
 
 /** settings: { template, raw_html }. raw_html renders the template as HTML (item values escaped). */
 export function StaticRegion({ region, children }: RegionProps) {
-  const { values } = usePage()
+  const { page, values: pageValues } = usePage()
+  const values = templateValues(page, pageValues)
   const tpl = String(region.settings.template ?? '')
   const raw = region.settings.raw_html === true
   return (

@@ -1,0 +1,76 @@
+id: 100
+alias: demo
+name: Demo ERP
+version: "1.0"
+home_page: 1
+auth_key: Order_View
+nav:
+  - {static_id: home, label: Home, icon: home, target: {page: 1}}
+  - {static_id: orders, label: Orders, icon: list, target: {page: 2}}
+lovs:
+  customers:
+    type: sql
+    sql: select name || ' (' || coalesce(phone, '-') || ')' as d, id as r from customer
+  jewelry_types:
+    type: sql
+    sql: select name, id from jewelry_type
+  statuses:
+    type: sql
+    sql: select name, id from order_status
+  craftsmen:
+    type: sql
+    sql: select name, id from craftsman where active
+  karat:
+    type: static
+    static_values:
+      - {display: "14K", return: "14"}
+      - {display: "18K", return: "18"}
+      - {display: "22K", return: "22"}
+      - {display: "24K", return: "24"}
+print_templates:
+  job_card:
+    page_size: A5
+    data_sql: |
+      select o.id, c.name as customer, c.phone, c.city, t.name as jewelry_type, s.name as status,
+             o.order_date, o.delivery_date, o.estimate_price, o.gold_karat, o.photo_file_id, o.remarks,
+             st.value ->> 'stone_type' as stone_type, st.value ->> 'carat' as carat, st.value ->> 'pcs' as pcs, st.n as stone_no
+        from orders o
+        join customer c on c.id = o.customer_id
+        left join jewelry_type t on t.id = o.jewelry_type_id
+        join order_status s on s.id = o.status_id
+        left join lateral jsonb_array_elements(
+               case when jsonb_typeof(o.stone_data -> 'stones') = 'array' then o.stone_data -> 'stones' else '[]'::jsonb end
+             ) with ordinality st(value, n) on true
+       where o.id = :P3_ID::int
+       order by st.n
+    template_html: |
+      <style>
+        h1 { font-size: 18px; margin: 0 0 4px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+        th, td { border: 1px solid #999; padding: 3px 6px; font-size: 12px; text-align: left; }
+        .num { text-align: right; }
+        .photo { max-width: 45%; max-height: 160px; float: right; margin-left: 8px; }
+      </style>
+      {{with .Row}}
+      <h1>Job card #{{.id}}</h1>
+      {{if .photo_file_id}}<img class="photo" src="{{image .photo_file_id}}" alt="Photo">{{end}}
+      <table>
+        <tr><th>Customer</th><td>{{.customer}} ({{.phone}}, {{.city}})</td></tr>
+        <tr><th>Type</th><td>{{.jewelry_type}}, {{.gold_karat}}K</td></tr>
+        <tr><th>Status</th><td>{{.status}}</td></tr>
+        <tr><th>Order date</th><td>{{bsdate .order_date}} BS ({{.order_date}} AD)</td></tr>
+        <tr><th>Delivery date</th><td>{{bsdate .delivery_date}} BS ({{.delivery_date}} AD)</td></tr>
+        <tr><th>Estimate</th><td>Rs. {{lakh .estimate_price}}</td></tr>
+        {{if .remarks}}<tr><th>Remarks</th><td>{{.remarks}}</td></tr>{{end}}
+      </table>
+      {{else}}
+      <p>Order not found.</p>
+      {{end}}
+      {{if .Row.stone_type}}
+      <table>
+        <tr><th>#</th><th>Stone</th><th class="num">Carat</th><th class="num">Pcs</th></tr>
+        {{range .Rows}}<tr><td>{{.stone_no}}</td><td>{{.stone_type}}</td><td class="num">{{.carat}}</td><td class="num">{{.pcs}}</td></tr>
+        {{end}}
+      </table>
+      {{end}}
+      <p style="font-size: 10px; margin-top: 12px;">Printed {{.Today}}</p>

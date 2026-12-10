@@ -1,0 +1,40 @@
+no: 5
+alias: update-status
+title: Update status
+mode: modal
+parent_page: 3
+auth_key: Order_UpdateStatus
+regions:
+  - static_id: status
+    type: form
+    title: Status
+    settings: {table: orders, pk_column: id}
+  - static_id: stones
+    type: json_form
+    title: Stones
+    settings:
+      item: P5_STONE_DATA
+      schema_sql: select schema, ui_schema from json_schema where id = 1
+items:
+  - {name: P5_ID, type: hidden, region_static_id: status, source_type: column, source: id}
+  - {name: P5_STATUS, type: select, label: Status, required: true, lov_name: statuses, region_static_id: status, source_type: column, source: status_id}
+  - {name: P5_CRAFTSMAN, type: select, label: Craftsman, lov_name: craftsmen, region_static_id: status}
+  - {name: P5_GOLD_WT, type: number, label: Gold weight issued (g), region_static_id: status, settings: {decimals: 3}}
+  - {name: P5_NOTE, type: textarea, label: Note, region_static_id: status}
+  - {name: P5_STONE_DATA, type: hidden, region_static_id: status, source_type: column, source: stone_data}
+buttons:
+  - {static_id: SAVE, label: Update status, hot: true}
+processes:
+  - {static_id: fetch, point: load, type: form_fetch, settings: {table: orders, pk_column: id, pk_item: P5_ID}}
+  - static_id: set_status
+    point: submit
+    type: sql
+    settings:
+      sql: "select order_set_status(:P5_ID::int, :P5_STATUS::int, :P5_CRAFTSMAN::int, :P5_GOLD_WT::numeric, :P5_NOTE)"
+    success_message: Status updated
+  - static_id: save_stones
+    point: submit
+    type: sql
+    settings:
+      sql: "update orders set stone_data = :P5_STONE_DATA::jsonb where id = :P5_ID::int"
+  - {static_id: close, point: submit, type: close_dialog}
