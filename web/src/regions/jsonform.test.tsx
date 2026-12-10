@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PageView } from '../render/PageView'
 import '.'
+import '../items'
 import type { ClientPage } from '../api/types'
 
 
@@ -64,4 +65,43 @@ it('a missing required field blocks submit; filling it lets submit through', asy
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(submits().length).toBe(1))
   expect(JSON.parse(submits()[0][1].body as string).items.P5_DATA).toBe('{"name":"Ruby"}')
+})
+
+const withOther: ClientPage = {
+  ...page,
+  regions: [...page.regions, { static_id: 'side', seq: 3, type: 'static', title: '', col_span: 12, settings: {} }],
+  items: [{ name: 'P5_OTHER', seq: 1, region_static_id: 'side', type: 'text', label: 'Other', settings: {} }],
+  buttons: [...page.buttons, { static_id: 'RELOAD', seq: 2, label: 'Reload', action: 'da' }],
+  dynamic_actions: [{
+    static_id: 'reload', seq: 1, event: 'click', selector: { type: 'button', name: 'RELOAD' },
+    actions: [{ seq: 1, branch: 'true', action: 'refresh', settings: { regions: ['jf'] } }],
+  }],
+  values: { P5_DATA: '', P5_OTHER: '' },
+}
+const schemaCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/region/jf/schema'))
+
+it('typing in another item neither refetches nor remounts the form; refreshRegion refetches with current values', async () => {
+  let release: () => void = () => {}
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/region/jf/schema')) {
+      if (schemaCalls().length > 1) await new Promise<void>((r) => { release = r })
+      return json({ schema, ui_schema: {} })
+    }
+    return json(withOther)
+  })
+  show()
+  const name = await screen.findByLabelText(/Name/)
+  fireEvent.change(screen.getByLabelText('Other'), { target: { value: 'x' } })
+  fireEvent.change(screen.getByLabelText('Other'), { target: { value: 'xy' } })
+  await new Promise((r) => setTimeout(r, 50))
+  expect(schemaCalls().length).toBe(1)
+  expect(screen.getByLabelText(/Name/)).toBe(name)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
+  await waitFor(() => expect(schemaCalls().length).toBe(2))
+  expect(JSON.parse(schemaCalls()[1][1].body as string).items).toMatchObject({ P5_OTHER: 'xy' })
+  expect(screen.getByLabelText(/Name/)).toBe(name) // still mounted while refetching
+  release()
+  await new Promise((r) => setTimeout(r, 20))
+  expect(screen.getByLabelText(/Name/)).toBeTruthy()
 })

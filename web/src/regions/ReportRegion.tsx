@@ -1,16 +1,13 @@
-import { useState } from 'react'
 import { Alert, Group, Pagination, Paper, Table, Text, Title } from '@mantine/core'
 import type { RegionProps } from '../render/registry'
 import { CellRenderer } from './CellRenderer'
-import { pageSizeOf, useRegionData } from './useRegionData'
+import { pageSizeOf, usePagedRegionData } from './useRegionData'
 
 /** Read-only table with server paging. settings: {page_size}. */
 export function ReportRegion({ region, children }: RegionProps) {
   const size = pageSizeOf(region)
-  const [pageIdx, setPageIdx] = useState(1)
-  const { data, error } = useRegionData(region, { offset: (pageIdx - 1) * size, limit: size })
+  const { data, error, pageIdx, setPageIdx, pages } = usePagedRegionData(region, size)
   const cols = data?.columns.filter((c) => !c.hidden) ?? []
-  const pages = data ? Math.max(1, Math.ceil(data.total / size)) : 1
   return (
     <Paper withBorder p="md">
       {region.title && <Title order={4} mb="xs">{region.title}</Title>}

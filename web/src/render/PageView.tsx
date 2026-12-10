@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Alert, Grid, Loader, Title } from '@mantine/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -24,7 +24,20 @@ export interface PageStore extends PageActions {
   submitting: boolean
   errors: FieldError[]
   pageErrors: string[]
+  /** Unique per page load (PageStore instance); part of region query keys so a new load never shows old rows. */
+  instance: number
+  /**
+   * Subscribes to refreshRegion(id); the callback runs synchronously before the region's queries are
+   * invalidated (e.g. to reset pagination). Returns an unsubscribe function.
+   */
+  onRefresh: (id: string, fn: () => void) => () => void
 }
+
+let instances = 0
+
+/** Query-key prefix of a region's server data (rows, json_form schema); refreshRegion invalidates it. */
+export const regionKey = (ws: string, app: string, pageNo: number | string, id: string) =>
+  ['region', ws, app, String(pageNo), id] as const
 
 const Ctx = createContext<PageStore | null>(null)
 
@@ -56,6 +69,8 @@ function PageStoreProvider({ ws, app, page, modal, children }: ProviderProps) {
   const [pageErrors, setPageErrors] = useState<string[]>([])
   const events = useMemo(createEvents, [])
   const validators = useRef(new Set<() => FieldError[]>())
+  const refreshers = useRef(new Map<string, Set<() => void>>())
+  const [instance] = useState(() => ++instances)
   // Latest router/modal handles for the stable action object below.
   const env = useRef({ navigate, qc, host, modal })
   env.current = { navigate, qc, host, modal }
@@ -75,7 +90,10 @@ function PageStoreProvider({ ws, app, page, modal, children }: ProviderProps) {
       applyItems: (items) => commit({ ...valuesRef.current, ...items }),
       setHidden: (n, on) => setHiddenSet((s) => toggle(s, n, on)),
       setDisabled: (n, on) => setDisabledSet((s) => toggle(s, n, on)),
-      refreshRegion: (id) => env.current.qc.invalidateQueries({ queryKey: ['region', ws, app, String(pageNo), id] }),
+      refreshRegion: (id) => {
+        refreshers.current.get(id)?.forEach((fn) => fn())
+        return env.current.qc.invalidateQueries({ queryKey: regionKey(ws, app, pageNo, id) })
+      },
       submit: (button) => submitPage(self, button),
       openTarget: async (nav, from) => {
         if (isPrintUrl(nav?.url)) {
@@ -120,10 +138,19 @@ function PageStoreProvider({ ws, app, page, modal, children }: ProviderProps) {
 
   useEffect(() => bindDynamicActions(page, actions), [page, actions])
 
+  const registerPreSubmit = useCallback((fn: () => FieldError[]) => {
+    validators.current.add(fn)
+    return () => { validators.current.delete(fn) }
+  }, [])
+  const onRefresh = useCallback((id: string, fn: () => void) => {
+    const set = refreshers.current.get(id) ?? new Set<() => void>()
+    refreshers.current.set(id, set.add(fn))
+    return () => { set.delete(fn) }
+  }, [])
+
   const store = useMemo<PageStore>(() => ({
-    ...actions, page, values, hidden, disabled, submitting, errors, pageErrors,
-    registerPreSubmit: (fn) => { validators.current.add(fn); return () => { validators.current.delete(fn) } },
-  }), [actions, page, values, hidden, disabled, submitting, errors, pageErrors])
+    ...actions, page, values, hidden, disabled, submitting, errors, pageErrors, instance, registerPreSubmit, onRefresh,
+  }), [actions, page, values, hidden, disabled, submitting, errors, pageErrors, instance, registerPreSubmit, onRefresh])
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

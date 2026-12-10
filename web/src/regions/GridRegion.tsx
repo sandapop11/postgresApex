@@ -9,7 +9,7 @@ import { usePage } from '../render/PageView'
 import type { RegionProps } from '../render/registry'
 import { CellRenderer } from './CellRenderer'
 import { downloadCsv, toCsv } from './gridCsv'
-import { pageSizeOf, useRegionData } from './useRegionData'
+import { pageSizeOf, usePagedRegionData } from './useRegionData'
 
 type Row = Record<string, unknown>
 interface FilterInput { text?: string; from?: string; to?: string }
@@ -44,10 +44,9 @@ function toInputs(filters: Filter[]): Record<string, FilterInput> {
 
 /** Server-sorted/filtered table. settings: {page_size, export}. */
 export function GridRegion({ region, children }: RegionProps) {
-  const { ws, app, pageNo, values } = usePage()
+  const { ws, app, pageNo, getValues } = usePage()
   const qc = useQueryClient()
   const size = pageSizeOf(region)
-  const [pageIdx, setPageIdx] = useState(1)
   const [sort, setSort] = useState<SortSpec[]>([])
   const [inputs, setInputs] = useState<Record<string, FilterInput>>({})
   const [hiddenCols, setHiddenCols] = useState<string[]>([])
@@ -55,9 +54,8 @@ export function GridRegion({ region, children }: RegionProps) {
   const filters = useMemo(() => toFilters(debounced), [debounced])
   const [err, setErr] = useState('')
 
-  useEffect(() => setPageIdx(1), [sort, filters])
-
-  const { data, error } = useRegionData(region, { offset: (pageIdx - 1) * size, limit: size, sort, filters })
+  const { data, error, pageIdx, setPageIdx, pages } = usePagedRegionData(region, size, { sort, filters })
+  useEffect(() => setPageIdx(1), [sort, filters, setPageIdx])
   const cols = useMemo(() => data?.columns.filter((c) => !c.hidden) ?? [], [data])
   const shown = useMemo(() => cols.filter((c) => !hiddenCols.includes(c.name)), [cols, hiddenCols])
 
@@ -128,7 +126,7 @@ export function GridRegion({ region, children }: RegionProps) {
       const rows: Row[] = []
       let columns = shown
       for (let offset = 0; ; offset += 1000) {
-        const d = await getRegionData(ws, app, pageNo, region.static_id, { items: values, offset, limit: 1000, sort, filters })
+        const d = await getRegionData(ws, app, pageNo, region.static_id, { items: getValues(), offset, limit: 1000, sort, filters })
         columns = d.columns.filter((c) => !c.hidden && !hiddenCols.includes(c.name))
         rows.push(...d.rows)
         if (d.rows.length === 0 || rows.length >= d.total) break
@@ -138,7 +136,6 @@ export function GridRegion({ region, children }: RegionProps) {
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)) } finally { setExporting(false) }
   }
 
-  const pages = data ? Math.max(1, Math.ceil(data.total / size)) : 1
   return (
     <Paper withBorder p="md">
       {region.title && <Title order={4} mb="xs">{region.title}</Title>}

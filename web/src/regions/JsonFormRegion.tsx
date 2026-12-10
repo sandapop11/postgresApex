@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Loader, Paper, Title } from '@mantine/core'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import Form from '@rjsf/mantine'
 import validator from '@rjsf/validator-ajv8'
 import { toErrorSchema, type ErrorSchema, type RJSFSchema, type UiSchema } from '@rjsf/utils'
 import { getJsonFormSchema } from '../api/client'
-import { usePage } from '../render/PageView'
+import { regionKey, usePage } from '../render/PageView'
 import type { RegionProps } from '../render/registry'
 
 function parse(s: string | undefined): Record<string, unknown> {
@@ -20,13 +20,17 @@ function parse(s: string | undefined): Record<string, unknown> {
  * form_dml process saves it to a jsonb column. Schema validation errors block page submit (pre-submit validator).
  */
 export function JsonFormRegion({ region, children }: RegionProps) {
-  const { ws, app, pageNo, values, setValue, registerPreSubmit } = usePage()
+  const { ws, app, pageNo, values, getValues, setValue, registerPreSubmit, instance } = usePage()
   const item = String(region.settings.item ?? '')
-  // The schema may bind other page items but not the document itself, so editing never refetches it.
-  const rest = Object.fromEntries(Object.entries(values).filter(([k]) => k !== item))
+  // The schema may bind page items (read at fetch time, not part of the key, except the document itself):
+  // it loads with the page and reloads only on refreshRegion(id). The previous schema stays shown meanwhile,
+  // so the form never unmounts.
   const q = useQuery({
-    queryKey: ['jsonform', ws, app, String(pageNo), region.static_id, rest],
-    queryFn: () => getJsonFormSchema(ws, app, pageNo, region.static_id, rest),
+    queryKey: [...regionKey(ws, app, pageNo, region.static_id), 'schema', instance],
+    queryFn: () => getJsonFormSchema(ws, app, pageNo, region.static_id,
+      Object.fromEntries(Object.entries(getValues()).filter(([k]) => k !== item))),
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
     retry: false,
   })
   const text = values[item]
