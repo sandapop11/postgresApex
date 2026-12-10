@@ -19,6 +19,22 @@ func queryAll[T any](ctx context.Context, q Querier, sql string, args ...any) ([
 	return pgx.CollectRows(rows, pgx.RowToStructByName[T])
 }
 
+// AppSummary is an app as listed for a workspace (no components).
+type AppSummary struct {
+	ID       int    `json:"id" db:"id"`
+	Name     string `json:"name" db:"name"`
+	HomePage int    `json:"home_page" db:"home_page"`
+	AuthKey  string `json:"-" db:"auth_key"`
+}
+
+// ListApps returns the apps of the named workspace, by id.
+func ListApps(ctx context.Context, q Querier, workspace string) ([]AppSummary, error) {
+	return queryAll[AppSummary](ctx, q, `
+		select a.id, a.name, a.home_page, a.auth_key
+		from apx.app a join apx.workspace w on w.id = a.workspace_id
+		where w.name = $1 order by a.id`, workspace)
+}
+
 // LoadApp reads app appID of the named workspace with all its components.
 // Component slices are sorted by seq (then key). Returns ErrNotFound if the
 // app does not exist in that workspace.

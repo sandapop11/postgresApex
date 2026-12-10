@@ -26,7 +26,8 @@ async function login(page: Page, user: 'admin' | 'viewer') {
   await page.getByLabel(label('Password'))
     .fill(password(user === 'admin' ? 'APX_DEMO_ADMIN_PASSWORD' : 'APX_DEMO_VIEWER_PASSWORD'))
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).not.toHaveURL(/\/login/)
+  // Without ?next=, login lands on the home page of the workspace's only app.
+  await expect(page).toHaveURL(new RegExp(`/w/${WS}/app/${APP}/page/1$`))
 }
 
 /** Exact label text; a required item's label also shows ' *'. */

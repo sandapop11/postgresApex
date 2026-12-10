@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Alert, Button, Center, Paper, PasswordInput, Stack, TextInput, Title } from '@mantine/core'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { login } from '../api/client'
+import { landingPath } from './Home'
 
 /** Only same-origin absolute paths are followed after login (no open redirect). */
 export function safeNext(next: string | null, fallback: string): string {
@@ -12,6 +14,9 @@ export function Login() {
   const { ws = '' } = useParams()
   const [search] = useSearchParams()
   const navigate = useNavigate()
+  const qc = useQueryClient()
+  // Reached by logout or an expired session: drop everything cached for the previous user.
+  useEffect(() => { qc.clear() }, [qc])
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -22,8 +27,9 @@ export function Login() {
     setBusy(true)
     setError('')
     try {
-      await login(ws, username, password)
-      navigate(safeNext(search.get('next'), `/w/${ws}/`), { replace: true })
+      const me = await login(ws, username, password)
+      qc.clear() // nothing cached for a previous user survives
+      navigate(safeNext(search.get('next'), landingPath(ws, me.apps)), { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {

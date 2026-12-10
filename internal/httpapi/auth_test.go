@@ -149,6 +149,50 @@ func TestLoginSetsCookie(t *testing.T) {
 	}
 }
 
+// /me (and the login response) lists the workspace's apps the user may
+// open, with their home pages, so the SPA can land after login.
+func TestMeListsApps(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw", "Order_View")
+	other := e.workspaceWithUser("bob", "pw")
+	e.exec(`insert into apx.app(id, workspace_id, name, home_page) values (100, $1, 'Demo', 3)`, ws.ID)
+	e.exec(`insert into apx.app(id, workspace_id, name, auth_key) values (101, $1, 'Admin app', 'Admin')`, ws.ID)
+	e.exec(`insert into apx.app(id, workspace_id, name) values (102, $1, 'Elsewhere')`, other.ID)
+
+	type appInfo struct {
+		ID       int    `json:"id"`
+		Name     string `json:"name"`
+		HomePage int    `json:"home_page"`
+	}
+	var body struct {
+		Apps []appInfo `json:"apps"`
+	}
+	res := e.do("POST", "/api/w/"+ws.Name+"/login", `{"username":"alice","password":"pw"}`, nil, false)
+	if res.StatusCode != 200 {
+		t.Fatalf("login status %d", res.StatusCode)
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Apps) != 1 || body.Apps[0] != (appInfo{100, "Demo", 3}) {
+		t.Fatalf("login apps %+v", body.Apps)
+	}
+	var c *http.Cookie
+	for _, ck := range res.Cookies() {
+		if ck.Name == "apx_session" {
+			c = ck
+		}
+	}
+	res = e.do("GET", "/api/w/"+ws.Name+"/me", "", c, false)
+	body.Apps = nil
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Apps) != 1 || body.Apps[0].ID != 100 {
+		t.Fatalf("me apps %+v", body.Apps)
+	}
+}
+
 func TestCSRFHeaderRequired(t *testing.T) {
 	e := newEnv(t)
 	ws := e.workspaceWithUser("alice", "pw")

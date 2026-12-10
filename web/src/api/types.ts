@@ -169,8 +169,16 @@ export interface Me {
   username: string
   workspace: string
   permissions: string[]
+  /** The workspace's apps this user may open. */
+  apps?: AppSummary[]
   /** Set when the server streams /api/dev/events (apx dev). */
   dev_events?: boolean
+}
+
+export interface AppSummary {
+  id: number
+  name: string
+  home_page: number
 }
 
 export interface NavEntry {

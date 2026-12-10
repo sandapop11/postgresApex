@@ -43,7 +43,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Name: cookieName, Value: token, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: !s.Dev,
 	})
-	writeJSON(w, http.StatusOK, s.meBody(sess))
+	s.writeMe(w, r, sess)
 }
 
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -59,20 +59,34 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	writeJSON(w, http.StatusOK, s.meBody(sess))
+	s.writeMe(w, r, sess)
 }
 
-func (s *server) meBody(sess *auth.Session) map[string]any {
+// writeMe answers login and /me: the user, their permissions, and the
+// workspace's apps they may open (id, name, home_page) so the SPA knows
+// where to land after login.
+func (s *server) writeMe(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	perms := make([]string, 0, len(sess.Permissions))
 	for k := range sess.Permissions {
 		perms = append(perms, k)
 	}
 	sort.Strings(perms)
-	b := map[string]any{"username": sess.Username, "workspace": sess.Workspace, "permissions": perms}
+	all, err := s.Cache.Apps(r.Context(), sess.Workspace)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	apps := make([]meta.AppSummary, 0, len(all))
+	for _, a := range all {
+		if auth.Allowed(sess.Permissions, a.AuthKey) {
+			apps = append(apps, a)
+		}
+	}
+	b := map[string]any{"username": sess.Username, "workspace": sess.Workspace, "permissions": perms, "apps": apps}
 	if s.devEvents() {
 		b["dev_events"] = true // the SPA subscribes to /api/dev/events
 	}
-	return b
+	writeJSON(w, http.StatusOK, b)
 }
 
 // NavNode is a navigation entry with its visible children.

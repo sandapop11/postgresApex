@@ -48,6 +48,11 @@ func (c *Cache) App(ctx context.Context, workspace string, appID int) (*App, err
 	return app, nil
 }
 
+// Apps lists the workspace's apps (not cached).
+func (c *Cache) Apps(ctx context.Context, workspace string) ([]AppSummary, error) {
+	return ListApps(ctx, c.pool, workspace)
+}
+
 // Invalidate drops one app from the cache.
 func (c *Cache) Invalidate(appID int) {
 	c.mu.Lock()

@@ -13,6 +13,7 @@ export function AppShell() {
 
   async function onLogout() {
     await logout(ws).catch(() => undefined)
+    // The login page clears the query cache once this shell is gone, so the next user sees nothing of ours.
     navigate(`/w/${ws}/login`, { replace: true })
   }
 
