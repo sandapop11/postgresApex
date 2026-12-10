@@ -85,7 +85,8 @@ To prove each phase, the framework ships a small **sample app** ("demo ERP") in 
    - auth & sessions        - metadata cache (LISTEN/NOTIFY invalidation)
    - bind translation       - file storage adapter (S3/MinIO or disk)
    - job scheduler          - print/PDF rendering    - connectors (later)
-        │  pgx pool as role apx_gateway; per request: SET LOCAL ROLE ws_<x>
+        │  pgx pool as apx_gateway (framework only) + one pool per workspace
+        │  logging in as ws_<x> (all workspace SQL; see §5.1)
         ▼
  PostgreSQL 17 — one database
    apx        framework metadata, users/sessions, engine functions (owner: apx_owner)
@@ -96,13 +97,16 @@ To prove each phase, the framework ships a small **sample app** ("demo ERP") in 
 
 ### 5.1 Database layout and roles
 
+> **Amended 2026-12-10 (phase-1 final review, finding C1).** The original design had `apx_gateway` hold membership in every workspace role and run workspace SQL after `SET LOCAL ROLE ws_<x>`. Postgres checks `SET ROLE` against the *session* user, so workspace SQL could `set_config('role', 'ws_other', true)` or `RESET ROLE` back to `apx_gateway` (reading every workspace and `apx.app_user`), and session-level settings or temp tables it created survived on the pooled connection. The connection model below replaces it.
+
 - `apx_owner` owns `apx` and `apx_api`. Not used at runtime except via `SECURITY DEFINER` functions.
-- `apx_gateway` is the only login role the Go pool uses. Holds `NOINHERIT` membership in every workspace role so it can `SET ROLE` but has no direct rights.
-- Each workspace has a role `ws_<name>` that owns schema `ws_<name>`. Workspace roles have **no** access to `apx` tables; they may execute `apx_api` functions.
-- Per request, inside one transaction:
+- `apx_gateway` is the gateway's login role for framework work only (metadata, users, sessions, session state, files). It is a member of **no** workspace role and **never executes workspace SQL**. On `apx.app_user` it may update only `password_hash`, `legacy_hash` and `last_login`.
+- Each workspace has a **LOGIN** role `ws_<name>` that owns schema `ws_<name>` and is a member of no other role. Workspace roles have **no** access to `apx` tables; they may execute `apx_api` functions. Its password is derived, never stored: `hex(HMAC-SHA256(key = APX_WORKSPACE_SECRET, msg = "ws:" + name))` (`APX_WORKSPACE_SECRET` falls back to `APX_GATEWAY_PASSWORD`). Provisioning sets it as a SCRAM-SHA-256 verifier (the plaintext never appears in a statement); `apx migrate` re-syncs every workspace role (LOGIN, password, no `apx_gateway` membership) — rotating the secret requires that re-sync.
+- Workspace SQL runs on a **per-workspace connection pool** whose session user is `ws_<name>`: created lazily from `APX_DSN` with user/password replaced, small (`APX_WORKSPACE_POOL_SIZE`, default 4), closed when idle. Because the session user is the workspace role, `SET ROLE` / `SET SESSION AUTHORIZATION` to any other role fails (`42501`). Pools use pgx `QueryExecModeExec` with no statement cache (workspace tables change shape; several workspaces share SQL texts).
+- Every connection is reset with `DISCARD ALL` when it goes back to its pool, so session-level settings, prepared statements, advisory locks or temp tables made by workspace SQL never reach the next request. In addition `PUBLIC` has no `TEMPORARY` privilege on the database.
+- Per request, inside one transaction on the workspace's pool (no `SET ROLE`):
   ```sql
   BEGIN;
-  SET LOCAL ROLE ws_rb;
   SET LOCAL search_path = ws_rb, apx_api;
   SELECT set_config('apx.user', 'sandeep', true),
          set_config('apx.app_id', '100', true),
@@ -111,6 +115,8 @@ To prove each phase, the framework ships a small **sample app** ("demo ERP") in 
   -- region query / process / validation
   COMMIT;
   ```
+  The gateway also verifies `session_user = 'ws_rb'` before running anything.
+- Operators should restrict `ws_*` roles in `pg_hba.conf` to the apx database and the gateway host.
 - `apx_api.v('APP_USER')`, `apx_api.v('P23_ORDER_ID')`-style accessors read session context, mirroring APEX's `v()`.
 - **Session state (my call):** like APEX, item values persist server-side per session in `apx.session_state(session_id, app, item, value)`. Request item values are written there on submit/AJAX; `v()` reads request values first, then stored session state. This keeps the APEX mental model (cross-page item reads such as RB's P77 reading `:P31_LOT_NO`, and `v()` in PL/pgSQL) at small cost. Pages can still clear their own state (APEX "clear cache").
 - A workspace may contain several apps sharing its tables (RB: Store, Call Center, Photo Album, Customer InFlow).

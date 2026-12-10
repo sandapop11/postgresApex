@@ -4,7 +4,7 @@
 
 **Goal:** A working APEX-style runtime on PostgreSQL: apps defined as metadata (authored in YAML, stored in the `apx` schema) render as working pages — grids, reports, forms, modals, charts, JSON-schema forms, LOVs, validations, processes, dynamic actions, permissions, file upload, print — proven by a sample "demo ERP" app.
 
-**Architecture:** One Postgres 17 database. `apx` holds framework metadata/users/sessions; `apx_api` holds functions workspace code may call; each client workspace is a schema `ws_<name>` owned by a role `ws_<name>`. A Go gateway (single binary, login role `apx_gateway`) reads metadata as itself and runs every piece of workspace SQL inside a transaction that does `SET LOCAL ROLE ws_<name>`. The React/TS frontend fetches page metadata as JSON (never SQL) and renders it generically.
+**Architecture:** One Postgres 17 database. `apx` holds framework metadata/users/sessions; `apx_api` holds functions workspace code may call; each client workspace is a schema `ws_<name>` owned by a role `ws_<name>`. A Go gateway (single binary, login role `apx_gateway`) reads metadata as itself; every piece of workspace SQL runs on a per-workspace connection pool that logs in as the LOGIN role `ws_<name>` itself (spec §5.1, amended after the phase-1 final review: `apx_gateway` is a member of no workspace role). The React/TS frontend fetches page metadata as JSON (never SQL) and renders it generically.
 
 **Tech Stack:** Go 1.26 (stdlib `net/http` ServeMux, `jackc/pgx/v5`, `golang.org/x/crypto/argon2`, `gopkg.in/yaml.v3`, `fsnotify`), PostgreSQL 17, React 18 + TypeScript + Vite, Mantine v7 (`@mantine/core`, `@mantine/dates`, `@mantine/notifications`, `@mantine/modals`), TanStack Query + TanStack Table, ECharts (`echarts-for-react`), `@rjsf/mantine` + `@rjsf/validator-ajv8`, `nepali-date-converter`, Vitest + Testing Library, Playwright.
 
@@ -13,22 +13,22 @@
 ## Global Constraints
 
 - Module path `apx`; binary `cmd/apx`. Go 1.26, Node 22, PostgreSQL 17 (local service `postgresql-x64-17`; no Docker on the dev machine).
-- Schemas: `apx`, `apx_api`. Roles: `apx_owner` (NOLOGIN, owns `apx`/`apx_api`), `apx_gateway` (LOGIN, `NOINHERIT`), workspace role = schema name = `ws_<name>`, `<name>` matches `^[a-z][a-z0-9_]{1,30}$`.
+- Schemas: `apx`, `apx_api`. Roles: `apx_owner` (NOLOGIN, owns `apx`/`apx_api`), `apx_gateway` (LOGIN, `NOINHERIT`), workspace role = schema name = `ws_<name>` (LOGIN, password derived as `hex(HMAC-SHA256(APX_WORKSPACE_SECRET, "ws:"+name))`, set as a SCRAM verifier; member of no other role; `apx_gateway` is not a member of it), `<name>` matches `^[a-z][a-z0-9_]{1,30}$`.
 - Roles are cluster-global: every `CREATE ROLE` is idempotent (`DO` block checking `pg_roles`), and tests use unique workspace names (`t<random8>`).
-- Per-request workspace transaction, exactly (§5.1): `SET LOCAL ROLE ws_x; SET LOCAL search_path = ws_x, apx_api; set_config('apx.user'|'apx.app_id'|'apx.page_id'|'apx.session_id'|'apx.items', …, true); SET LOCAL statement_timeout = '30s'`. Only `LOCAL`/transaction-scoped settings — nothing may leak to the next request on a pooled connection.
+- Per-request workspace transaction, exactly (§5.1), on the workspace's own pool (session user `ws_x`; `QueryExecModeExec`, no statement cache; `DISCARD ALL` whenever a connection is released): `SET LOCAL search_path = ws_x, apx_api; set_config('apx.user'|'apx.app_id'|'apx.page_id'|'apx.session_id'|'apx.items', …, true); SET LOCAL statement_timeout = '30s'`. No `SET ROLE`. Only `LOCAL`/transaction-scoped settings, and anything session-level that workspace SQL does is discarded on release — nothing may leak to the next request on a pooled connection. `PUBLIC` has no `TEMPORARY` on the database.
 - Workspace roles get no privileges on `apx`; they get `USAGE` on `apx_api` + `EXECUTE` on its functions.
 - SQL never leaves the server. In SQL only `:NAME` binds (no `&ITEM.` substitution in SQL). Bind names are case-insensitive, normalized to upper case. Missing bind or empty string → `NULL`.
 - Templates (`&ITEM.`, `#COLUMN#`) are HTML-escaped unless the component has `escape: false` / `raw_html: true` (developer-only flags).
-- Non-GET API requests require header `X-APX-Request: 1` (CSRF guard). Session cookie `apx_session`: HttpOnly, SameSite=Lax, Secure when not dev. Idle timeout 2h, absolute 12h. Passwords argon2id (m=64MiB, t=3, p=2, 16-byte salt, 32-byte key), PHC-style encoded string.
-- Errors: a workspace `RAISE EXCEPTION` (SQLSTATE `P0001`) message is shown to the user; any other DB error returns `"An unexpected error occurred (ref <id>)"` and logs details, unless dev mode (`APX_DEV=1`), which returns the DB message.
+- Non-GET API requests and JSON GET routes (`me`, `nav`, `page`) require header `X-APX-Request: 1` (CSRF guard); file download and print GETs are navigations and exempt. Failed logins are throttled per client IP and per account (HTTP 429); argon2 operations run under a concurrency cap (default `runtime.NumCPU()`). Session cookie `apx_session`: HttpOnly, SameSite=Lax, Secure when not dev. Idle timeout 2h, absolute 12h. Passwords argon2id (m=64MiB, t=3, p=2, 16-byte salt, 32-byte key), PHC-style encoded string.
+- Errors: a workspace `RAISE EXCEPTION` (SQLSTATE `P0001`) message is shown to the user; a bound value of the wrong type (`22P02`, `22007`, `22008`, `22003`) is HTTP 400; any other DB error returns `"An unexpected error occurred (ref <id>)"` and logs details, unless dev mode (`APX_DEV=1`), which returns the DB message.
 - Region data limit: max 1000 rows per request; default page size 25.
-- Config env vars: `APX_ADMIN_DSN` (superuser; migrate/import/workspace/user commands), `APX_DSN` (gateway role), `APX_GATEWAY_PASSWORD`, `APX_LISTEN` (default `:8080`), `APX_FILES_DIR` (default `./data/files`), `APX_DEV`. Tests: `APX_TEST_ADMIN_DSN` (default `postgres://postgres:postgres@localhost:5432/postgres`).
+- Config env vars: `APX_ADMIN_DSN` (superuser; migrate/import/workspace/user commands), `APX_DSN` (gateway role), `APX_GATEWAY_PASSWORD`, `APX_WORKSPACE_SECRET` (derives workspace role passwords; falls back to `APX_GATEWAY_PASSWORD`; `apx migrate` re-syncs workspace roles), `APX_WORKSPACE_POOL_SIZE` (max connections per workspace pool, default 4), `APX_LISTEN` (default `:8080`), `APX_FILES_DIR` (default `./data/files`), `APX_DEV`. Tests: `APX_TEST_ADMIN_DSN` (default `postgres://postgres:postgres@localhost:5432/postgres`).
 - Nepali dates: stored as AD `date`/`timestamptz`; BS is display/picker only. Numbers in `en-IN` grouping.
 
 ## Review Focus
 
 1. **Typed binds:** item values arrive as strings but bind against `int`, `numeric`, `date`, `uuid` columns (`where id = :P3_ID`); they must work, and `''` must behave as `NULL`. → tests in Task 5 and Task 9.
-2. **Pooled-connection leakage:** after a workspace transaction commits or fails, the next query on the same pooled connection runs as `apx_gateway` with default `search_path` and no `apx.*` settings. → test in Task 2.
+2. **Pooled-connection leakage:** after a workspace transaction commits or fails, the next query on the same pooled connection runs with default `search_path`, no `apx.*` settings and none of the session-level settings or temp tables workspace SQL created; workspace SQL cannot `SET ROLE` to another workspace role or `apx_gateway`. → tests in Task 2 (TestNoLeakAfterTx, TestNoSessionLeak, TestCannotSwitchRole).
 3. **Client-controlled identifiers:** sort/filter column names, item names, region/process ids in requests are never interpolated; unknown ones → HTTP 400. → test in Task 9.
 4. **Tampering with items:** submitted values for items not on the page, hidden by condition, or behind a permission the user lacks are ignored (not bound, not saved to session state). → test in Task 10.
 5. **Partial failure:** a failing process after an earlier DML process rolls back everything; a `P0001` message reaches the user, other errors are generic in prod mode. → test in Task 10.
@@ -90,7 +90,7 @@ e2e/                               Playwright smoke tests
   - `session_state(id_hash → session on delete cascade, app_id int, item text, value text, pk(id_hash, app_id, item))`
   - `saved_view(id bigserial pk, user_id, app_id int, page_no int, region_static_id text, name text, config jsonb, unique(user_id, app_id, page_no, region_static_id, name))`
   - `file(id uuid pk default gen_random_uuid(), workspace_id, storage_key text, filename text, mime text, size bigint, created_by text, created_at)`
-  - Grants: `apx_gateway` gets `USAGE` on `apx`, `SELECT` on all `apx` tables, `INSERT/UPDATE/DELETE` on `session`, `session_state`, `saved_view`, `file`, `app_user` (last_login/password rehash). `apx_gateway` login password is set from `gatewayPassword` on every `Migrate`.
+  - Grants: `apx_gateway` gets `USAGE` on `apx`, `SELECT` on all `apx` tables, `INSERT/UPDATE/DELETE` on `session`, `session_state`, `saved_view`, `file`, and `UPDATE (password_hash, legacy_hash, last_login)` on `app_user` (column grant, migration 0004). `apx_gateway` login password is set from `gatewayPassword` on every `Migrate`.
 
 - [ ] **Step 1: Write the failing test** `TestMigrateIdempotent`: `testdb.New(t)`; call `db.Migrate` a second time on the same DB → no error; `select count(*) from apx.schema_migrations` equals number of embedded files; `select current_user` on `Gateway` pool = `apx_gateway`; gateway `insert into apx.workspace` fails with SQLSTATE `42501`.
 - [ ] **Step 2: Run** `go test ./internal/db/...` → FAIL (package missing).
@@ -109,16 +109,16 @@ e2e/                               Playwright smoke tests
 **Interfaces:**
 - Consumes: Task 1 `testdb`.
 - Produces:
-  - `workspace.Create(ctx, admin *pgxpool.Pool, name string) (workspace.Workspace, error)`; `type Workspace struct{ ID int64; Name, Schema string }` — creates role `ws_<name>` NOLOGIN, schema `ws_<name>` AUTHORIZATION that role, `GRANT ws_<name> TO apx_gateway`, `GRANT USAGE ON SCHEMA apx_api` + `EXECUTE ON ALL FUNCTIONS IN SCHEMA apx_api` to it, inserts `apx.workspace`. Invalid name → `workspace.ErrInvalidName`.
+  - `workspace.Create(ctx, admin *pgxpool.Pool, name string) (workspace.Workspace, error)`; `type Workspace struct{ ID int64; Name, Schema string }` — creates role `ws_<name>` LOGIN with the derived password (amended: `workspace.Create(ctx, admin, name, secret)`; `workspace.SyncRoles(ctx, admin, secret)` re-applies LOGIN/password and revokes old `apx_gateway` memberships), schema `ws_<name>` AUTHORIZATION that role, no grant to `apx_gateway`, `GRANT USAGE ON SCHEMA apx_api` + `EXECUTE ON ALL FUNCTIONS IN SCHEMA apx_api` to it, inserts `apx.workspace`. Invalid name → `workspace.ErrInvalidName`.
   - `runtime.ReqCtx struct{ Schema, User, SessionID string; AppID, PageNo int; Items map[string]string }`
-  - `runtime.InTx(ctx, pool *pgxpool.Pool, rc ReqCtx, fn func(pgx.Tx) error) error` — applies the exact settings in Global Constraints; `apx.items` = JSON object of `rc.Items` (upper-case keys).
+  - `runtime.InTx(ctx, pool *pgxpool.Pool, rc ReqCtx, fn func(pgx.Tx) error) error` (now `wstx.InTx`, with `wstx.Pools` / `wstx.PoolConfig` for the per-workspace pools) — applies the exact settings in Global Constraints and refuses a connection whose `session_user` is not `rc.Schema`; `apx.items` = JSON object of `rc.Items` (upper-case keys).
   - `0003_api.sql`: `apx_api.v(p_name text) returns text` (`APP_USER`→`apx.user`, `APP_ID`, `APP_PAGE_ID`, `APP_SESSION`; otherwise `current_setting('apx.items', true)::jsonb ->> upper(p_name)`), `apx_api.app_user() returns text`. Both `STABLE`, `SECURITY INVOKER`.
 
 - [ ] **Step 1: Write failing tests**
   - `TestCreateWorkspace`: create `t<rand>`; schema exists, owned by role of same name; `workspace.Create(ctx, admin, "Bad-Name")` → `ErrInvalidName`.
   - `TestWorkspaceIsolation`: create workspaces A and B; as admin create table `A.secret(x int)`; `InTx` as B running `select * from ws_a.secret` → SQLSTATE `42501`; `InTx` as B `select count(*) from apx.app_user` → `42501`.
   - `TestInTxSettings`: `InTx` with `User:"alice", Items:{"P1_X":"5"}` → `select apx_api.v('app_user'), apx_api.v('p1_x'), current_user` = `alice, 5, ws_<name>`.
-  - `TestNoLeakAfterTx` (Review Focus 2): gateway pool with `MaxConns=1`; run `InTx` that succeeds, then one whose fn returns an error; then `select current_user, current_setting('search_path'), current_setting('apx.user', true)` on the pool → `apx_gateway`, default search_path, empty/NULL.
+  - `TestNoLeakAfterTx` (Review Focus 2): workspace pool (`wstx.PoolConfig`) with `MaxConns=1`; run `InTx` that succeeds, then one whose fn returns an error; then `select current_user, current_setting('search_path'), current_setting('apx.user', true)` on the pool → `ws_<name>`, default search_path, empty/NULL.
 - [ ] **Step 2: Run** `go test ./internal/workspace/... ./internal/runtime/...` → FAIL.
 - [ ] **Step 3: Implement** the three files.
 - [ ] **Step 4: Run** → PASS.
@@ -279,7 +279,7 @@ items:
 - Consumes: Task 6 `auth.Service`, Task 3 `meta.Cache`.
 - Produces:
   - `httpapi.New(deps httpapi.Deps) http.Handler`; `Deps{ Auth *auth.Service; Engine *runtime.Engine; Cache *meta.Cache; Files *files.Store; Dev bool; Web fs.FS }` (fields filled as later tasks land).
-  - Middleware: JSON errors `{"error": string, "ref": string?}`; `X-APX-Request: 1` required on non-GET (else 403); session from cookie `apx_session`, and the session's workspace must equal the `{ws}` path segment (else 401).
+  - Middleware: JSON errors `{"error": string, "ref": string?}`; `X-APX-Request: 1` required on non-GET and on JSON GETs (me, nav, page; amended) (else 403); session from cookie `apx_session`, and the session's workspace must equal the `{ws}` path segment (else 401).
   - Routes: `POST /api/w/{ws}/login {username,password}` → sets cookie, returns `{username, permissions:[...]}`; `POST /api/w/{ws}/logout`; `GET /api/w/{ws}/me`; `GET /api/w/{ws}/app/{app}/nav` → `[]NavEntry` filtered by `auth.Allowed`, children nested (`children` field).
   - `runtime.UserError(err error, dev bool) (status int, msg string, ref string)` — `P0001` → 422 + DB message; `ErrNotFound` → 404; `ErrBadRequest` → 400; other → 500 + generic message + ref (logged with `slog`), dev → DB message.
 - [ ] **Step 1: Write failing tests** with `httptest`: login ok sets HttpOnly cookie; POST without `X-APX-Request` → 403; session cookie from workspace A used on `/api/w/b/me` → 401; nav hides entries whose `auth_key` the user lacks. `TestUserError`: `&pgconn.PgError{Code:"P0001", Message:"Stock too low"}` → 422 `"Stock too low"`; `Code:"23505"` with dev=false → 500, message starts `"An unexpected error occurred (ref "`.
@@ -300,7 +300,7 @@ items:
 - Consumes: Tasks 2, 3, 5, 6.
 - Produces:
   - `runtime.NewEngine(gateway *pgxpool.Pool, cache *meta.Cache, dev bool) *Engine`
-  - Item resolution order for binds and `apx.items`: request items (already filtered to allowed page items) → session state for this app → session app items → built-ins (`APP_USER`, `APP_ID`, `APP_PAGE_ID`, `APP_SESSION`). Unknown → NULL.
+  - Item resolution order for binds and `apx.items` (amended in the final-review fix wave): built-ins (`APP_USER`, `APP_ID`, `APP_PAGE_ID`, `APP_SESSION`) → session app items → page values (client values only via the acceptance rule: visible, not `display_only`) → session state for this app. Built-ins and app items cannot be shadowed by client-settable page values; page items may not use built-in names (rejected at import). Unknown → NULL.
   - `(*Engine).RenderPage(ctx, s *auth.Session, appID, pageNo int, params map[string]string) (*ClientPage, error)` — params are page items set via URL (`?P3_ID=5`), allowed only for items on this page; if `Nav.ClearCache` semantics requested via `?clear=1`, page session state is cleared first. Runs, in one workspace tx: load computations, then `point=load` processes (`form_fetch`: `select * from <table> where <pk_column> = $1` with pk item value; each item with `source_type=column` gets the column value as text, NULL → `""`). Saves resulting item values to `apx.session_state`. Evaluates conditions; drops components failing conditions or `auth.Allowed`; drops columns the user may not see.
   - `ClientPage{AppID, PageNo int; Title, Mode string; Breadcrumb []Crumb; Regions []ClientRegion; Items []ClientItem; Buttons []ClientButton; DynamicActions []ClientDA; Values map[string]string; JS, CSS string}` — `ClientRegion` = Region minus `Source`, `SourceType`, `Condition`, `AuthKey`, and minus SQL-bearing settings (`schema_sql`); `ClientItem` = Item minus `Source`, `Condition`, `AuthKey`, plus `LOV []meta.LOVRow` for static LOVs; `ClientDA` minus `AuthKey`, server actions reference process static ids only. `Crumb{PageNo int; Title string}` from `ParentPage` chain.
   - Route: `GET /api/w/{ws}/app/{app}/page/{page}` (query = params). App/page `auth_key` failure → 403.
@@ -393,7 +393,7 @@ items:
 **Interfaces:**
 - Consumes: Go JSON shapes from Tasks 7–10 (mirror exactly in `types.ts`: `ClientPage`, `ClientRegion`, `ClientItem`, `ClientButton`, `ClientDA`, `RegionData`, `SubmitResult`, `LOVResult`, `Nav`, `NavEntry`).
 - Produces:
-  - `api.ts`: `apiGet<T>(path)`, `apiPost<T>(path, body)` (adds `X-APX-Request: 1`, `credentials: 'include'`, throws `ApiError{status, message, ref}`), plus typed wrappers `getPage(ws, app, page, params)`, `getRegionData(...)`, `submitPage(...)`, `runProcess(...)`, `getLov(...)`, `uploadFile(ws, file)`.
+  - `api.ts`: `apiGet<T>(path)`, `apiPost<T>(path, body)` (both add `X-APX-Request: 1` — JSON GETs need it too, final-review I3 — `credentials: 'include'`, throws `ApiError{status, message, ref}`), plus typed wrappers `getPage(ws, app, page, params)`, `getRegionData(...)`, `submitPage(...)`, `runProcess(...)`, `getLov(...)`, `uploadFile(ws, file)`.
   - Routes (react-router): `/w/:ws/login`, `/w/:ws/app/:app/page/:page` (query = item params); 401 → redirect to login with `next`.
   - `PageStore` (React context in `PageView.tsx`): `values: Record<string,string>`, `setValue(name, v)`, `hidden/disabled` sets, `refreshRegion(id)` (TanStack Query invalidation key `['region', ws, app, page, id]`), `submit(button)`. Later tasks consume it via `usePage()`.
   - `registry.ts`: `registerRegion(type, Component)`, `registerItem(type, Component)`; unknown type renders a visible "Unsupported region/item type: X" box.
