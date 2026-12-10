@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/netip"
 	"testing"
+	"time"
 
 	"apx/internal/auth"
 	"apx/internal/db/testdb"
+	"apx/internal/runtime"
 	"apx/internal/workspace"
 )
 
@@ -186,5 +188,71 @@ func TestSessionExpiry(t *testing.T) {
 	f.exec(t, "update apx.session set created_at = now() - interval '13 hours'")
 	if _, err := f.svc.Lookup(ctx, token); !errors.Is(err, auth.ErrNoSession) {
 		t.Fatalf("absolute timeout: %v", err)
+	}
+}
+
+// I5: repeated failures for one account are throttled (ErrTooManyAttempts,
+// HTTP 429) before any password hashing, even with the right password.
+func TestLoginThrottled(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	f.addUser(t, "zed", "pw", true)
+	f.svc.Throttle = auth.NewThrottle(time.Minute, 100, 3)
+	for range 3 {
+		if _, _, err := f.svc.Login(ctx, f.ws.Name, "zed", "bad", lan, nil); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("bad password: %v", err)
+		}
+	}
+	if _, _, err := f.svc.Login(ctx, f.ws.Name, "ZED", "pw", lan, nil); !errors.Is(err, auth.ErrTooManyAttempts) {
+		t.Fatalf("4th attempt: want ErrTooManyAttempts, got %v", err)
+	}
+	if status, _, _ := runtime.UserError(auth.ErrTooManyAttempts, false); status != http.StatusTooManyRequests {
+		t.Fatalf("status %d", status)
+	}
+}
+
+// Minor: an inactive user is rejected before a legacy hash is verified or
+// rehashed.
+func TestInactiveLegacyUserNotRehashed(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	f.exec(t, "create function "+f.ws.Schema+".legacy_ok(u text, p text, h text) returns boolean language sql as $$ select h = md5(u || p) $$")
+	f.exec(t, "alter function "+f.ws.Schema+".legacy_ok(text, text, text) owner to "+f.ws.Schema)
+	f.exec(t, "update apx.workspace set legacy_verify_fn = 'legacy_ok' where id = $1", f.ws.ID)
+	f.exec(t, "insert into apx.app_user(workspace_id, username, legacy_hash, active) values ($1, 'gone', md5('gone' || 'old'), false)", f.ws.ID)
+	if _, _, err := f.svc.Login(ctx, f.ws.Name, "gone", "old", lan, nil); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("inactive legacy login: %v", err)
+	}
+	var hash, legacy *string
+	if err := f.tdb.Admin.QueryRow(ctx, "select password_hash, legacy_hash from apx.app_user where username = 'gone'").
+		Scan(&hash, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if hash != nil || legacy == nil {
+		t.Fatalf("inactive user rehashed: hash=%v legacy=%v", hash, legacy)
+	}
+}
+
+// Minor: the login hook never sees Cookie / Authorization headers.
+func TestLoginHookHeadersStripped(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	f.addUser(t, "hal", "pw", true)
+	f.exec(t, `create function `+f.ws.Schema+`.echo_headers(p_user text, p_ip inet, p_headers jsonb) returns jsonb
+		language sql as $$ select jsonb_build_object('allow', true, 'app_items', jsonb_build_object(
+			'H', (select string_agg(k, ',' order by k) from jsonb_object_keys(p_headers) k))) $$`)
+	f.exec(t, "alter function "+f.ws.Schema+".echo_headers(text, inet, jsonb) owner to "+f.ws.Schema)
+	f.exec(t, "update apx.workspace set login_hook = 'echo_headers' where id = $1", f.ws.ID)
+	h := http.Header{}
+	h.Set("Cookie", "apx_session=secret")
+	h.Set("Authorization", "Basic eDp5")
+	h.Set("Proxy-Authorization", "Basic eDp5")
+	h.Set("User-Agent", "test")
+	_, s, err := f.svc.Login(ctx, f.ws.Name, "hal", "pw", lan, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.AppItems["H"] != "user-agent" {
+		t.Fatalf("hook saw headers %q", s.AppItems["H"])
 	}
 }

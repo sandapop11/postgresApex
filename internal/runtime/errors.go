@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"apx/internal/auth"
 	"apx/internal/meta"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -35,6 +36,8 @@ func UserError(err error, dev bool) (status int, msg string, ref string) {
 		return http.StatusNotFound, "not found", ""
 	case errors.Is(err, ErrBadRequest):
 		return http.StatusBadRequest, err.Error(), ""
+	case errors.Is(err, auth.ErrTooManyAttempts):
+		return http.StatusTooManyRequests, err.Error(), ""
 	case errors.Is(err, ErrForbidden):
 		return http.StatusForbidden, "forbidden", ""
 	}

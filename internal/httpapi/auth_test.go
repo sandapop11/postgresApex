@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"apx/internal/auth"
 	"apx/internal/db/testdb"
@@ -18,17 +19,19 @@ import (
 )
 
 type env struct {
-	t   *testing.T
-	tdb *testdb.DB
-	srv *httptest.Server
+	t    *testing.T
+	tdb  *testdb.DB
+	srv  *httptest.Server
+	auth *auth.Service
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	tdb := testdb.New(t)
 	cache := meta.NewCache(tdb.Gateway)
+	svc := auth.NewService(tdb.Gateway, tdb.WS)
 	h := httpapi.New(httpapi.Deps{
-		Auth:   auth.NewService(tdb.Gateway, tdb.WS),
+		Auth:   svc,
 		Cache:  cache,
 		Engine: runtime.NewEngine(tdb.Gateway, tdb.WS, cache, true),
 		Files:  files.NewStore(tdb.Gateway, t.TempDir()),
@@ -36,7 +39,7 @@ func newEnv(t *testing.T) *env {
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &env{t: t, tdb: tdb, srv: srv}
+	return &env{t: t, tdb: tdb, srv: srv, auth: svc}
 }
 
 func (e *env) exec(sql string, args ...any) {
@@ -188,5 +191,21 @@ func TestNavFilteredByPermission(t *testing.T) {
 	}
 	if len(nav[1].Children) != 1 || nav[1].Children[0].StaticID != "order_new" {
 		t.Fatalf("children %+v", nav[1].Children)
+	}
+}
+
+// I5: too many failed logins → 429 with Retry-After.
+func TestLoginThrottled429(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw")
+	e.auth.Throttle = auth.NewThrottle(time.Minute, 100, 2)
+	for range 2 {
+		if res := e.do("POST", "/api/w/"+ws.Name+"/login", `{"username":"alice","password":"bad"}`, nil, false); res.StatusCode != 401 {
+			t.Fatalf("bad password: %d", res.StatusCode)
+		}
+	}
+	res := e.do("POST", "/api/w/"+ws.Name+"/login", `{"username":"alice","password":"pw"}`, nil, false)
+	if res.StatusCode != 429 || res.Header.Get("Retry-After") != "60" {
+		t.Fatalf("throttled login: %d Retry-After=%q", res.StatusCode, res.Header.Get("Retry-After"))
 	}
 }

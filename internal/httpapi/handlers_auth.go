@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"sort"
+	"strconv"
 
 	"apx/internal/auth"
 	"apx/internal/meta"
@@ -26,6 +27,10 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		writeError(w, http.StatusUnauthorized, err.Error(), "")
+		return
+	case errors.Is(err, auth.ErrTooManyAttempts):
+		w.Header().Set("Retry-After", strconv.Itoa(int(s.Auth.Throttle.Window.Seconds())))
+		s.fail(w, err)
 		return
 	case errors.As(err, &rejected):
 		writeError(w, http.StatusForbidden, rejected.Error(), "")

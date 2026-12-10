@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"time"
 
@@ -70,10 +71,17 @@ func Allowed(perms map[string]bool, key string) bool {
 type Service struct {
 	pool *pgxpool.Pool
 	ws   *wstx.Pools
+	// Hash caps concurrent argon2 operations (default runtime.NumCPU()).
+	Hash *Limiter
+	// Throttle limits failed logins per client IP and per account (default
+	// 50 per IP and 10 per account per 15 minutes).
+	Throttle *Throttle
 }
 
 func NewService(gateway *pgxpool.Pool, ws *wstx.Pools) *Service {
-	return &Service{pool: gateway, ws: ws}
+	return &Service{pool: gateway, ws: ws,
+		Hash:     NewLimiter(goruntime.NumCPU()),
+		Throttle: NewThrottle(15*time.Minute, 50, 10)}
 }
 
 // hook function names: fn or schema.fn, lower-case identifiers only.
@@ -83,8 +91,43 @@ var fnNameRE = regexp.MustCompile(`^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$`)
 var dummyHash, _ = HashPassword("apx-timing-equaliser")
 
 // Login verifies credentials, runs workspace hooks, and creates a session.
-// It returns the session token for the client cookie.
+// It returns the session token for the client cookie. Failed attempts are
+// throttled per client IP and per account (ErrTooManyAttempts).
 func (s *Service) Login(ctx context.Context, workspace, username, password string, ip netip.Addr, headers http.Header) (string, *Session, error) {
+	ipKey, account := ip.String(), strings.ToLower(workspace)+"\x00"+strings.ToLower(username)
+	if s.Throttle != nil && !s.Throttle.Allow(ipKey, account) {
+		return "", nil, ErrTooManyAttempts
+	}
+	token, sess, err := s.login(ctx, workspace, username, password, ip, headers)
+	if s.Throttle != nil {
+		switch {
+		case errors.Is(err, ErrInvalidCredentials):
+			s.Throttle.Fail(ipKey, account)
+		case err == nil:
+			s.Throttle.Success(account)
+		}
+	}
+	return token, sess, err
+}
+
+// verify checks pw against an argon2 hash under the hash limiter.
+func (s *Service) verify(ctx context.Context, encoded, pw string) (ok bool, err error) {
+	if lerr := s.Hash.Do(ctx, func() { ok, err = VerifyPassword(encoded, pw) }); lerr != nil {
+		return false, lerr
+	}
+	return ok, err
+}
+
+// rejectSlowly spends one argon2 verify (timing equaliser for unknown or
+// unusable accounts) and returns ErrInvalidCredentials.
+func (s *Service) rejectSlowly(ctx context.Context, pw string) error {
+	if _, err := s.verify(ctx, dummyHash, pw); err != nil && !errors.Is(err, errMalformedHash) {
+		return err
+	}
+	return ErrInvalidCredentials
+}
+
+func (s *Service) login(ctx context.Context, workspace, username, password string, ip netip.Addr, headers http.Header) (string, *Session, error) {
 	var (
 		uid                     int64
 		name, schema            string
@@ -100,17 +143,21 @@ func (s *Service) Login(ctx context.Context, workspace, username, password strin
 		where w.name = $1 and lower(u.username) = lower($2)`, workspace, username).
 		Scan(&uid, &name, &pwHash, &legacy, &active, &wsID, &schema, &loginHook, &legacyVerify)
 	if errors.Is(err, pgx.ErrNoRows) {
-		_, _ = VerifyPassword(dummyHash, password)
-		return "", nil, ErrInvalidCredentials
+		return "", nil, s.rejectSlowly(ctx, password)
 	}
 	if err != nil {
 		return "", nil, err
+	}
+	// Inactive accounts are rejected before any verification or rehash
+	// (still paying one verify, like unknown users).
+	if !active {
+		return "", nil, s.rejectSlowly(ctx, password)
 	}
 	rc := wstx.ReqCtx{Schema: schema, User: name}
 
 	switch {
 	case pwHash != nil:
-		ok, err := VerifyPassword(*pwHash, password)
+		ok, err := s.verify(ctx, *pwHash, password)
 		if err != nil {
 			return "", nil, err
 		}
@@ -132,20 +179,20 @@ func (s *Service) Login(ctx context.Context, workspace, username, password strin
 		if !ok {
 			return "", nil, ErrInvalidCredentials
 		}
-		newHash, err := HashPassword(password)
-		if err != nil {
+		var newHash string
+		var herr error
+		if err := s.Hash.Do(ctx, func() { newHash, herr = HashPassword(password) }); err != nil {
 			return "", nil, err
+		}
+		if herr != nil {
+			return "", nil, herr
 		}
 		if _, err := s.pool.Exec(ctx,
 			"update apx.app_user set password_hash = $1, legacy_hash = null where id = $2", newHash, uid); err != nil {
 			return "", nil, err
 		}
 	default:
-		_, _ = VerifyPassword(dummyHash, password)
-		return "", nil, ErrInvalidCredentials
-	}
-	if !active {
-		return "", nil, ErrInvalidCredentials
+		return "", nil, s.rejectSlowly(ctx, password)
 	}
 
 	appItems := map[string]string{}
@@ -186,8 +233,9 @@ func (s *Service) runLoginHook(ctx context.Context, rc wstx.ReqCtx, fn, user str
 	}
 	hdr := map[string]string{}
 	for k, v := range headers {
-		if len(v) > 0 {
-			hdr[strings.ToLower(k)] = v[0]
+		k = strings.ToLower(k)
+		if len(v) > 0 && !secretHeaders[k] {
+			hdr[k] = v[0]
 		}
 	}
 	hdrJSON, _ := json.Marshal(hdr)
@@ -298,3 +346,7 @@ func hashToken(token string) []byte {
 	h := sha256.Sum256([]byte(token))
 	return h[:]
 }
+
+// secretHeaders never reach the workspace login hook: the session cookie and
+// credentials are not the workspace's business.
+var secretHeaders = map[string]bool{"cookie": true, "authorization": true, "proxy-authorization": true}
