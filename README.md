@@ -1,0 +1,184 @@
+# APX
+
+APX is an APEX-style low-code runtime on PostgreSQL 17. Applications are
+metadata (apps, pages, regions, items, buttons, processes, validations,
+dynamic actions, LOVs, print templates) authored as YAML, imported into the
+`apx` schema and rendered by a React single-page app. Each workspace is a
+PostgreSQL schema with its own login role, so application SQL runs with that
+workspace's privileges only.
+
+- `cmd/apx` - the CLI and HTTP server (`apx serve`, `apx dev`, ...)
+- `internal/` - Go packages (metadata, runtime, HTTP API, auth, files, print, YAML import/export)
+- `web/` - React + TypeScript + Vite + Mantine front end, embedded into the binary from `web/dist`
+- `demo/` - the demo ERP (a jewelry workshop): `schema.sql`, `seed.sql` and the app YAML in `demo/app`
+- `scripts/demo-setup.ps1` - sets up (or resets) the demo workspace
+- `e2e/` - Playwright end-to-end smoke tests against the demo
+
+## Prerequisites
+
+- Go 1.26
+- Node.js 22 (npm)
+- PostgreSQL 17, with `psql` on `PATH` (or set `PSQL`; the demo script also looks in
+  `C:/Program Files/PostgreSQL/17/bin`)
+- Windows PowerShell 5.1+ for `scripts/demo-setup.ps1`
+
+## Configuration
+
+All configuration comes from environment variables.
+
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `APX_ADMIN_DSN` | `migrate`, `workspace`, `import`, `export`, `user`, `group`, `dev` | Superuser DSN, e.g. `postgres://postgres@localhost:5432/apx` |
+| `APX_DSN` | `serve`, `dev` | DSN of the gateway role, e.g. `postgres://apx_gateway:<password>@localhost:5432/apx`; its host/database/TLS settings are also used for the workspace pools |
+| `APX_GATEWAY_PASSWORD` | `migrate` | Password set on role `apx_gateway` |
+| `APX_WORKSPACE_SECRET` | `migrate`, `workspace create`, `serve` | Secret from which each workspace role's login password is derived (never stored). Falls back to `APX_GATEWAY_PASSWORD`. After changing it, run `apx migrate` again to re-sync the role passwords |
+| `APX_WORKSPACE_POOL_SIZE` | `serve` | Maximum connections per workspace pool (default 4) |
+| `APX_LISTEN` | `serve` | Listen address (default `:8080`) |
+| `APX_FILES_DIR` | `serve` | Directory for uploaded files (default `./data/files`) |
+| `APX_DEV` | `serve` | `1` enables dev mode (set automatically by `apx dev`) |
+| `APX_DEMO_ADMIN_PASSWORD`, `APX_DEMO_VIEWER_PASSWORD` | `demo-setup.ps1`, E2E | Passwords of the demo users `admin` and `viewer`. The setup script uses them only when it creates a user; the E2E tests log in with them |
+| `APX_TEST_ADMIN_DSN` | `go test` | Superuser DSN of the Postgres cluster the Go tests create their throwaway databases in (see [Tests](#tests)) |
+| `PSQL` | `demo-setup.ps1` | Path to `psql` |
+
+Locally, keep these in `apx.local.env.ps1` in the repository root (it is
+gitignored; never commit it or any password) and dot-source it in PowerShell:
+
+```powershell
+# apx.local.env.ps1
+$env:APX_ADMIN_DSN            = 'postgres://postgres:<password>@localhost:5432/apx'
+$env:APX_GATEWAY_PASSWORD     = '<gateway password>'
+$env:APX_WORKSPACE_SECRET     = '<workspace secret>'
+$env:APX_DSN                  = 'postgres://apx_gateway:<gateway password>@localhost:5432/apx'
+$env:APX_LISTEN               = ':8080'
+$env:APX_FILES_DIR            = './data/files'
+$env:APX_DEMO_ADMIN_PASSWORD  = '<password for demo user admin>'
+$env:APX_DEMO_VIEWER_PASSWORD = '<password for demo user viewer>'
+```
+
+```powershell
+. .\apx.local.env.ps1
+```
+
+## Setup
+
+Create the database (`createdb apx`), then build the web app and set up the
+demo workspace:
+
+```powershell
+. .\apx.local.env.ps1
+npm --prefix web ci
+npm --prefix web run build          # output goes to web/dist, embedded by go build
+git checkout -- web/dist/.gitkeep    # vite empties web/dist; keep the tracked placeholder
+.\scripts\demo-setup.ps1
+```
+
+`scripts/demo-setup.ps1` builds `apx.exe`, runs `apx migrate`, creates the
+workspace `demo` if needed, loads `demo/schema.sql` and `demo/seed.sql` as the
+workspace role (this drops and recreates the demo tables, so every run resets
+the demo data), imports `demo/app` as app 100, grants the groups `admins` (all
+demo permissions) and `viewers` (`Order_View`), and creates the users `admin`
+and `viewer` with the `APX_DEMO_*` passwords (an existing user keeps its
+password). Pass `-NoBuild` to reuse an existing `apx.exe`.
+
+## Running
+
+```powershell
+. .\apx.local.env.ps1
+.\apx.exe dev demo demo/app
+```
+
+`apx dev <workspace> <dir>` runs the server in dev mode and re-imports the
+app YAML whenever a file in `<dir>` changes; open pages re-render from the new
+metadata without a full reload (an import error is printed and shown in the
+browser instead). Open
+<http://localhost:8080/w/demo/login> and sign in as `admin` or `viewer`.
+
+`apx serve` runs the server without the file watcher. For front-end work,
+`npm --prefix web run dev` starts the Vite dev server, which proxies `/api` to
+`http://localhost:8080`.
+
+Other commands:
+
+```text
+apx migrate
+apx workspace create <name>
+apx import <workspace> <dir>
+apx export <workspace> <appID> <dir>
+apx user add <workspace> <username> [group ...]   (password read from stdin)
+apx group grant <workspace> <group> <PERMISSION_KEY ...>
+apx serve
+apx dev <workspace> <dir>
+```
+
+## Tests
+
+### Go
+
+The Go tests create (and drop) their own `apx_test_*` databases through
+`APX_TEST_ADMIN_DSN`. Point it at a separate, disposable Postgres 17 cluster,
+not at the cluster holding your dev database. Locally that is the test cluster
+on port 5433:
+
+```bash
+APX_TEST_ADMIN_DSN=postgres://postgres@localhost:5433/postgres go test ./...
+```
+
+```powershell
+$env:APX_TEST_ADMIN_DSN = 'postgres://postgres@localhost:5433/postgres'; go test ./...
+```
+
+Without `APX_TEST_ADMIN_DSN` the tests default to
+`postgres://postgres:postgres@localhost:5432/postgres`.
+
+### Web
+
+```bash
+npm --prefix web test
+```
+
+### End to end
+
+The Playwright smoke tests (`e2e/demo.spec.ts`) cover the phase-1 exit
+criteria on the demo app: the orders grid (25 rows, status filter, sort), the
+new-order modal (field error, popup LOV, BS date picker, lakh-formatted price,
+photo upload), the order detail (photo, update-status modal with the JSON
+stone form) and its status log, the printed job card with the BS date, and
+the `viewer` user's restricted view.
+
+```powershell
+npm --prefix e2e ci
+npx --prefix e2e playwright install chromium
+. .\apx.local.env.ps1
+.\scripts\demo-setup.ps1 -NoBuild               # optional: reset the demo data first
+npx --prefix e2e playwright test --trace off
+```
+
+The tests need the demo set up and `APX_DEMO_ADMIN_PASSWORD` /
+`APX_DEMO_VIEWER_PASSWORD` set; they fail fast without them. A server already
+listening on `APX_LISTEN` is reused; otherwise Playwright builds the web app
+and starts `go run ./cmd/apx serve` with the current environment. The tests
+add orders, so they assert relative changes and can be re-run without a reset.
+
+## Authoring apps in YAML
+
+An app is a directory: `app.yaml` (id, alias, name, `home_page`, `auth_key`,
+`nav`, `lovs`, `print_templates`) and `pages/pNNNNN-<alias>.yaml`, one file
+per page (regions, items, buttons, computations, validations, processes,
+dynamic actions). `demo/app` is a complete example. Import it with
+`apx import <workspace> <dir>` (or let `apx dev` do it on every change) and
+export an app with `apx export`.
+
+The YAML fields are the `yaml` tags of the structs in
+[`internal/meta/types.go`](internal/meta/types.go). The `settings` keys of each
+region, item and process type, print template fields and condition types are
+listed in the package doc comment at the top of that file.
+
+Print templates (`print_templates` in `app.yaml`) have `data_sql` (binds
+`:ITEM` from the URL parameters and the session), `template_html` (Go
+`html/template` with `.Rows`, `.Row`, `.Params`, `.Today` and the functions
+`lakh`, `bsdate` and `image`), `page_size` and an optional `auth_key`. The
+template's `auth_key` is checked in addition to the app's, like a page's, so a
+template showing cost prices can be limited to users with that permission (the
+server answers 403 otherwise). Link to a template from a button `target` or a
+column `link` with `url: "print:<template>?P3_ID=&P3_ID."` (`&ITEM.` page
+values, `#COLUMN#` row values); it opens in a new tab.
