@@ -10,6 +10,7 @@ import (
 
 	"apx/internal/auth"
 	"apx/internal/db/testdb"
+	"apx/internal/files"
 	"apx/internal/httpapi"
 	"apx/internal/meta"
 	"apx/internal/runtime"
@@ -30,6 +31,7 @@ func newEnv(t *testing.T) *env {
 		Auth:   auth.NewService(tdb.Gateway),
 		Cache:  cache,
 		Engine: runtime.NewEngine(tdb.Gateway, cache, true),
+		Files:  files.NewStore(tdb.Gateway, t.TempDir()),
 		Dev:    true,
 	})
 	srv := httptest.NewServer(h)

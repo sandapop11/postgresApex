@@ -14,3 +14,8 @@ lovs:
   cities:
     type: sql
     sql: select name, id from city where state_id = :P5_STATE order by name
+print_templates:
+  card:
+    data_sql: "select '<b>x</b>' as name, 1234567.5 as amount, date '2024-04-13' as d, :APP_USER as who, :P_X as px"
+    template_html: "{{.Row.name}} {{lakh .Row.amount}} {{bsdate .Row.d}} by {{.Row.who}} x={{.Row.px}} n={{len .Rows}}"
+    page_size: A5

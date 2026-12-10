@@ -24,6 +24,7 @@ import (
 	"apx/internal/auth"
 	"apx/internal/config"
 	"apx/internal/db"
+	"apx/internal/files"
 	"apx/internal/httpapi"
 	"apx/internal/meta"
 	"apx/internal/runtime"
@@ -227,6 +228,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Auth:   auth.NewService(pool),
 		Cache:  cache,
 		Engine: runtime.NewEngine(pool, cache, cfg.Dev),
+		Files:  files.NewStore(pool, cfg.FilesDir),
 		Dev:    cfg.Dev,
 	})
 	srv := &http.Server{

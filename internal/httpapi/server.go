@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"apx/internal/auth"
+	"apx/internal/files"
 	"apx/internal/meta"
 	"apx/internal/runtime"
 )
@@ -19,6 +20,7 @@ type Deps struct {
 	Auth   *auth.Service
 	Cache  *meta.Cache
 	Engine *runtime.Engine
+	Files  *files.Store
 	Dev    bool
 }
 
@@ -44,6 +46,9 @@ func (s *server) routes() {
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/submit", s.withSession(s.handleSubmit))
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/process/{process}", s.withSession(s.handleProcess))
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/lov/{item}", s.withSession(s.handleLOV))
+	s.mux.HandleFunc("POST /api/w/{ws}/files", s.withSession(s.handleFileUpload))
+	s.mux.HandleFunc("GET /api/w/{ws}/files/{id}", s.withSession(s.handleFileDownload))
+	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/print/{name}", s.withSession(s.handlePrint))
 }
 
 // csrf requires X-APX-Request: 1 on every state-changing request. Browsers
