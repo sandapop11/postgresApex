@@ -1,0 +1,31 @@
+no: 6
+alias: rules
+title: Item rules
+regions:
+  - static_id: echo
+    type: report
+    title: Echo
+    source_type: sql
+    source: "select :P6_RO as ro, :P6_COND as cond, :P6_SHOWN as shown, :P6_SECRET as secret"
+  - static_id: when_yes
+    type: report
+    title: Only when P6_SHOWN = yes
+    source_type: sql
+    source: select 1 as x
+    condition: {type: item_equals, value: "P6_SHOWN=yes"}
+items:
+  - {name: P6_SHOWN, type: text, label: Shown}
+  - {name: P6_RO, type: display_only, label: Read only}
+  - {name: P6_COND, type: text, label: Conditional, condition: {type: item_equals, value: "P6_SHOWN=yes"}}
+  - {name: P6_SECRET, type: text, label: Secret, auth_key: Admin}
+  - {name: P6_PICK, type: select, label: Pick, lov_name: echo6}
+  - {name: P6_OUT, type: text, label: Out}
+  - {name: P6_A, type: text, label: A}
+  - {name: P6_B, type: text, label: B}
+computations:
+  - {static_id: a_never, item_name: P6_A, point: load, type: static, expression: never, condition: {type: item_equals, value: "P6_SHOWN=zzz"}}
+  - {static_id: b_load, item_name: P6_B, point: load, type: static, expression: loaded}
+  - {static_id: a_never_s, item_name: P6_A, point: submit, type: static, expression: never, condition: {type: item_equals, value: "P6_SHOWN=zzz"}}
+  - {static_id: b_submit, item_name: P6_B, point: submit, type: static, expression: submitted}
+processes:
+  - {static_id: echo, point: ajax, type: sql, settings: {sql: "select coalesce(:P6_RO, '') || '|' || coalesce(:P6_COND, '') || '|' || coalesce(:P6_SECRET, '') as p6_out", items_to_return: P6_OUT}}

@@ -3,6 +3,9 @@ alias: test
 name: Runtime test app
 home_page: 1
 lovs:
+  echo6:
+    type: sql
+    sql: "select coalesce(:P6_RO, '') || '|' || coalesce(:P6_COND, '') || '|' || coalesce(:P6_SECRET, '') as d, 'x' as r"
   karat:
     type: static
     static_values:

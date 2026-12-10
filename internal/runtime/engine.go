@@ -39,6 +39,9 @@ type pageCtx struct {
 	items map[string]*meta.Item // page items the user is permitted to use
 	vals  map[string]string     // current values of those items
 	state map[string]string     // stored session state for the app (all pages)
+	// submitted are the items whose value the client sent in this request
+	// and accept took.
+	submitted map[string]bool
 }
 
 // open resolves app and page and checks app/page permissions.
@@ -58,7 +61,7 @@ func (e *Engine) open(ctx context.Context, s *auth.Session, appID, pageNo int) (
 		return nil, ErrForbidden
 	}
 	p := &pageCtx{e: e, s: s, app: app, page: page,
-		items: map[string]*meta.Item{}, vals: map[string]string{}}
+		items: map[string]*meta.Item{}, vals: map[string]string{}, submitted: map[string]bool{}}
 	for i := range page.Items {
 		it := &page.Items[i]
 		if auth.Allowed(s.Permissions, it.AuthKey) {
@@ -71,26 +74,44 @@ func (e *Engine) open(ctx context.Context, s *auth.Session, appID, pageNo int) (
 	return p, nil
 }
 
-// applyItems sets the page item values: a value sent by the client (only
-// for items of this page the user may use; other keys are ignored), else
-// session state, and the item default when the result is empty.
-func (p *pageCtx) applyItems(in map[string]string) {
-	req := make(map[string]string, len(in))
-	for k, v := range in {
-		if n := strings.ToUpper(k); p.items[n] != nil {
-			req[n] = v
-		}
-	}
+// applyItems sets the page item values from session state, or the item
+// default when the stored value is empty. Client values come in only
+// through accept.
+func (p *pageCtx) applyItems() {
 	for name, it := range p.items {
-		v, ok := req[name]
-		if !ok {
-			v = p.state[name]
-		}
+		v := p.state[name]
 		if v == "" {
 			v = it.DefaultValue
 		}
 		p.vals[name] = v
 	}
+}
+
+// accept is the one rule for client-supplied item values (URL params, region
+// data, LOV, submit and AJAX requests): a value is accepted only for an item
+// the user can see — permission, condition and a visible region, evaluated on
+// the stored values BEFORE any client value is applied — that is not
+// display_only. Everything else is ignored (never bound, never saved). With
+// defaults, an accepted empty value falls back to the item default. It
+// returns the visibility it used and refreshes apx.items.
+func (p *pageCtx) accept(ctx context.Context, tx pgx.Tx, in map[string]string, defaults bool) (*visibility, error) {
+	vis, err := p.visibility(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range in {
+		n := strings.ToUpper(k)
+		it := p.items[n]
+		if it == nil || !vis.items[n] || it.Type == "display_only" {
+			continue
+		}
+		if v == "" && defaults {
+			v = it.DefaultValue
+		}
+		p.vals[n] = v
+		p.submitted[n] = true
+	}
+	return vis, p.syncItems(ctx, tx)
 }
 
 // sessionID is the non-secret session handle exposed as APP_SESSION.

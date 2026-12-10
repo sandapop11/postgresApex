@@ -64,11 +64,11 @@ func (e *env) workspaceWithUser(user, pw string, perms ...string) workspace.Work
 	return ws
 }
 
-// do sends a request; post bodies get the CSRF header unless noCSRF.
+// do sends a request with the CSRF header unless noCSRF.
 func (e *env) do(method, path, body string, cookie *http.Cookie, noCSRF bool) *http.Response {
 	e.t.Helper()
 	req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
-	if method != http.MethodGet && !noCSRF {
+	if !noCSRF {
 		req.Header.Set("X-APX-Request", "1")
 	}
 	req.Header.Set("Content-Type", "application/json")

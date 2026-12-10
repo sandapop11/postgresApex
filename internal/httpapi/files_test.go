@@ -47,7 +47,7 @@ func TestFileRoutes(t *testing.T) {
 	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&up) != nil || up.ID == "" {
 		t.Fatalf("upload status %d id %q", res.StatusCode, up.ID)
 	}
-	res = e.do("GET", "/api/w/"+a.Name+"/files/"+up.ID, "", ca, false)
+	res = e.do("GET", "/api/w/"+a.Name+"/files/"+up.ID, "", ca, true) // navigation: no CSRF header
 	got, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 200 || !bytes.Equal(got, data) ||
 		!strings.HasPrefix(res.Header.Get("Content-Disposition"), "attachment") ||

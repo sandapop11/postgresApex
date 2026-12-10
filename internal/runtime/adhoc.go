@@ -32,7 +32,7 @@ func (e *Engine) QueryRows(ctx context.Context, s *auth.Session, appID int, src 
 		return nil, err
 	}
 	p := &pageCtx{e: e, s: s, app: app, page: &meta.Page{},
-		items: map[string]*meta.Item{}, vals: map[string]string{}, state: state}
+		items: map[string]*meta.Item{}, vals: map[string]string{}, state: state, submitted: map[string]bool{}}
 	for k, v := range params {
 		n := strings.ToUpper(k)
 		if _, isApp := s.AppItems[n]; isApp || builtinItems[n] {

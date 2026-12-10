@@ -30,8 +30,8 @@ type LOVResult struct {
 }
 
 // LOV returns the list of values of a page item the user may use. SQL LOVs
-// return (display, return) as their first two columns; submitted items
-// (e.g. a parent select) are available as binds.
+// return (display, return) as their first two columns; submitted items that
+// pass the accept rule (e.g. a parent select) are available as binds.
 func (e *Engine) LOV(ctx context.Context, s *auth.Session, appID, pageNo int, itemName string, req LOVRequest) (*LOVResult, error) {
 	p, err := e.open(ctx, s, appID, pageNo)
 	if err != nil {
@@ -45,7 +45,7 @@ func (e *Engine) LOV(ctx context.Context, s *auth.Session, appID, pageNo int, it
 	if lov == nil {
 		return nil, fmt.Errorf("lov %q: %w", it.LOVName, meta.ErrNotFound)
 	}
-	p.applyItems(req.Items)
+	p.applyItems()
 	limit := req.Limit
 	if limit <= 0 {
 		limit = defaultLOVLimit
@@ -73,6 +73,9 @@ func (e *Engine) LOV(ctx context.Context, s *auth.Session, appID, pageNo int, it
 	}
 
 	err = p.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := p.accept(ctx, tx, req.Items, true); err != nil {
+			return err
+		}
 		inner, names, err := sqlbind.Prepare(ctx, tx, lov.SQL)
 		if err != nil {
 			return fmt.Errorf("lov %s: %w", lov.Name, err)

@@ -62,19 +62,10 @@ func (e *Engine) execute(ctx context.Context, s *auth.Session, appID, pageNo int
 			return nil, err
 		}
 	}
-	p.applyItems(nil)
+	p.applyItems()
 	r := &run{p: p, res: &SubmitResult{Items: map[string]string{}}}
 	err = p.inTx(ctx, func(tx pgx.Tx) error {
-		if r.vis, err = p.visibility(ctx, tx); err != nil {
-			return err
-		}
-		for k, v := range items {
-			n := strings.ToUpper(k)
-			if r.vis.items[n] && p.items[n].Type != "display_only" {
-				p.vals[n] = v
-			}
-		}
-		if err := p.syncItems(ctx, tx); err != nil {
+		if r.vis, err = p.accept(ctx, tx, items, false); err != nil {
 			return err
 		}
 		if err := body(r, tx); err != nil {

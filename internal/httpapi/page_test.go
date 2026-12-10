@@ -144,3 +144,27 @@ func TestSubmitRoutes(t *testing.T) {
 		t.Fatalf("submit without CSRF header: %d", r.StatusCode)
 	}
 }
+
+// I3: JSON GET routes need X-APX-Request (a cross-site <img>/<script> GET
+// must not render pages or change session state); file download and print
+// are navigations and stay exempt.
+func TestCSRFOnJSONGets(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw")
+	if _, err := yamlio.ImportDir(context.Background(), e.tdb.Admin, ws.Name, "../runtime/testdata/app"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.login(ws.Name, "alice", "pw")
+	base := "/api/w/" + ws.Name
+	for _, path := range []string{"/me", "/app/100/nav", "/app/100/page/1", "/app/100/page/6?P6_SHOWN=x"} {
+		if res := e.do("GET", base+path, "", c, true); res.StatusCode != 403 {
+			t.Errorf("%s without header: status %d, want 403", path, res.StatusCode)
+		}
+		if res := e.do("GET", base+path, "", c, false); res.StatusCode != 200 {
+			t.Errorf("%s with header: status %d, want 200", path, res.StatusCode)
+		}
+	}
+	if res := e.do("GET", base+"/app/100/print/card", "", c, true); res.StatusCode != 200 {
+		t.Errorf("print without header: status %d, want 200", res.StatusCode)
+	}
+}

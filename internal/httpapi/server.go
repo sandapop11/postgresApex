@@ -39,14 +39,16 @@ func New(d Deps) http.Handler {
 func (s *server) routes() {
 	s.mux.HandleFunc("POST /api/w/{ws}/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/w/{ws}/logout", s.handleLogout)
-	s.mux.HandleFunc("GET /api/w/{ws}/me", s.withSession(s.handleMe))
-	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/nav", s.withSession(s.handleNav))
-	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/page/{page}", s.withSession(s.handlePage))
+	s.mux.HandleFunc("GET /api/w/{ws}/me", jsonGET(s.withSession(s.handleMe)))
+	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/nav", jsonGET(s.withSession(s.handleNav)))
+	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/page/{page}", jsonGET(s.withSession(s.handlePage)))
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/region/{region}/data", s.withSession(s.handleRegionData))
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/submit", s.withSession(s.handleSubmit))
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/process/{process}", s.withSession(s.handleProcess))
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/lov/{item}", s.withSession(s.handleLOV))
 	s.mux.HandleFunc("POST /api/w/{ws}/files", s.withSession(s.handleFileUpload))
+	// File download and print are browser navigations (<img src>, window.open):
+	// no custom header possible, so they stay exempt from the CSRF header.
 	s.mux.HandleFunc("GET /api/w/{ws}/files/{id}", s.withSession(s.handleFileDownload))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/print/{name}", s.withSession(s.handlePrint))
 }
@@ -65,6 +67,19 @@ func (s *server) csrf(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// jsonGET requires X-APX-Request: 1 on a JSON GET route too: page rendering
+// runs load processes and saves session state, so a cross-site GET (<img>,
+// <script>, top-level link) must not trigger it.
+func jsonGET(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-APX-Request") != "1" {
+			writeError(w, http.StatusForbidden, "missing X-APX-Request header", "")
+			return
+		}
+		next(w, r)
+	}
 }
 
 type sessionHandler func(w http.ResponseWriter, r *http.Request, sess *auth.Session)

@@ -75,7 +75,7 @@ func (e *Engine) RegionData(ctx context.Context, s *auth.Session, appID, pageNo 
 	if region == nil {
 		return nil, fmt.Errorf("region %q: %w", regionID, meta.ErrNotFound)
 	}
-	p.applyItems(req.Items)
+	p.applyItems()
 
 	limit := req.Limit
 	if limit <= 0 {
@@ -91,11 +91,13 @@ func (e *Engine) RegionData(ctx context.Context, s *auth.Session, appID, pageNo 
 
 	var out *RegionData
 	err = p.inTx(ctx, func(tx pgx.Tx) error {
-		vis, err := p.regionVisibility(ctx, tx)
+		// Visibility is evaluated on session state before client items are
+		// applied, as for submit.
+		vis, err := p.accept(ctx, tx, req.Items, true)
 		if err != nil {
 			return err
 		}
-		if !vis[regionID] {
+		if !vis.regions[regionID] {
 			return fmt.Errorf("region %q: %w", regionID, meta.ErrNotFound)
 		}
 		out, err = p.regionData(ctx, tx, region, req, limit, offset)

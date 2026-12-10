@@ -102,8 +102,8 @@ func clientSettings(m map[string]any) map[string]any {
 	return out
 }
 
-// RenderPage executes a page for a session: applies URL params (only items
-// of this page the user may use), runs load computations and processes,
+// RenderPage executes a page for a session: applies URL params (accept rule:
+// visible, editable items of this page), runs load computations and processes,
 // saves session state, and returns the visible components.
 func (e *Engine) RenderPage(ctx context.Context, s *auth.Session, appID, pageNo int, params map[string]string) (*ClientPage, error) {
 	p, err := e.open(ctx, s, appID, pageNo)
@@ -127,10 +127,13 @@ func (e *Engine) RenderPage(ctx context.Context, s *auth.Session, appID, pageNo 
 			return nil, err
 		}
 	}
-	p.applyItems(params)
+	p.applyItems()
 
 	var cp *ClientPage
 	err = p.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := p.accept(ctx, tx, params, true); err != nil {
+			return err
+		}
 		if err := p.runComputations(ctx, tx, "load", ""); err != nil {
 			return err
 		}
@@ -157,8 +160,11 @@ func (p *pageCtx) runComputations(ctx context.Context, tx pgx.Tx, point, button 
 			continue // only items of this page the user may use
 		}
 		ok, err := p.condOK(ctx, tx, c.Condition, button)
-		if err != nil || !ok {
+		if err != nil {
 			return err
+		}
+		if !ok {
+			continue // a false condition skips this computation only
 		}
 		var v string
 		switch c.Type {
