@@ -1,0 +1,119 @@
+// Package httpapi exposes the runtime over JSON HTTP.
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"apx/internal/auth"
+	"apx/internal/meta"
+	"apx/internal/runtime"
+)
+
+const cookieName = "apx_session"
+
+// Deps are the services the HTTP layer uses.
+type Deps struct {
+	Auth  *auth.Service
+	Cache *meta.Cache
+	Dev   bool
+}
+
+type server struct {
+	Deps
+	mux *http.ServeMux
+}
+
+// New returns the API handler.
+func New(d Deps) http.Handler {
+	s := &server{Deps: d, mux: http.NewServeMux()}
+	s.routes()
+	return s.csrf(s.mux)
+}
+
+func (s *server) routes() {
+	s.mux.HandleFunc("POST /api/w/{ws}/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/w/{ws}/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/w/{ws}/me", s.withSession(s.handleMe))
+	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/nav", s.withSession(s.handleNav))
+}
+
+// csrf requires X-APX-Request: 1 on every state-changing request. Browsers
+// cannot add custom headers to cross-site form posts without CORS approval.
+func (s *server) csrf(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			if r.Header.Get("X-APX-Request") != "1" {
+				writeError(w, http.StatusForbidden, "missing X-APX-Request header", "")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type sessionHandler func(w http.ResponseWriter, r *http.Request, sess *auth.Session)
+
+// withSession resolves the session cookie and requires it to belong to the
+// {ws} in the path.
+func (s *server) withSession(h sessionHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(cookieName)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "not logged in", "")
+			return
+		}
+		sess, err := s.Auth.Lookup(r.Context(), c.Value)
+		if errors.Is(err, auth.ErrNoSession) || (err == nil && sess.Workspace != r.PathValue("ws")) {
+			writeError(w, http.StatusUnauthorized, "not logged in", "")
+			return
+		}
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		h(w, r, sess)
+	}
+}
+
+// fail writes err via runtime.UserError.
+func (s *server) fail(w http.ResponseWriter, err error) {
+	status, msg, ref := runtime.UserError(err, s.Dev)
+	writeError(w, status, msg, ref)
+}
+
+func writeError(w http.ResponseWriter, status int, msg, ref string) {
+	body := map[string]string{"error": msg}
+	if ref != "" {
+		body["ref"] = ref
+	}
+	writeJSON(w, status, body)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// decode reads a JSON body (max 4 MiB) into v.
+func decode(r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20))
+	if err := dec.Decode(v); err != nil {
+		return errors.Join(runtime.ErrBadRequest, err)
+	}
+	return nil
+}
+
+func appID(r *http.Request) (int, error) {
+	id, err := strconv.Atoi(r.PathValue("app"))
+	if err != nil {
+		return 0, errors.Join(runtime.ErrBadRequest, err)
+	}
+	return id, nil
+}

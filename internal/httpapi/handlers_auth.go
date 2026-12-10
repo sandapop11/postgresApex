@@ -1,0 +1,129 @@
+package httpapi
+
+import (
+	"errors"
+	"net"
+	"net/http"
+	"net/netip"
+	"sort"
+
+	"apx/internal/auth"
+	"apx/internal/meta"
+	"apx/internal/runtime"
+)
+
+func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := decode(r, &req); err != nil {
+		s.fail(w, err)
+		return
+	}
+	token, sess, err := s.Auth.Login(r.Context(), r.PathValue("ws"), req.Username, req.Password, clientIP(r), r.Header)
+	var rejected auth.ErrRejected
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, err.Error(), "")
+		return
+	case errors.As(err, &rejected):
+		writeError(w, http.StatusForbidden, rejected.Error(), "")
+		return
+	case err != nil:
+		s.fail(w, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieName, Value: token, Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: !s.Dev,
+	})
+	writeJSON(w, http.StatusOK, meBody(sess))
+}
+
+func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(cookieName); err == nil {
+		if err := s.Auth.Logout(r.Context(), c.Value); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: !s.Dev})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *server) handleMe(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	writeJSON(w, http.StatusOK, meBody(sess))
+}
+
+func meBody(sess *auth.Session) map[string]any {
+	perms := make([]string, 0, len(sess.Permissions))
+	for k := range sess.Permissions {
+		perms = append(perms, k)
+	}
+	sort.Strings(perms)
+	return map[string]any{"username": sess.Username, "workspace": sess.Workspace, "permissions": perms}
+}
+
+// NavNode is a navigation entry with its visible children.
+type NavNode struct {
+	StaticID string     `json:"static_id"`
+	Label    string     `json:"label"`
+	Icon     string     `json:"icon,omitempty"`
+	Target   *meta.Nav  `json:"target,omitempty"`
+	Children []*NavNode `json:"children,omitempty"`
+}
+
+func (s *server) handleNav(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	id, err := appID(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	app, err := s.Cache.App(r.Context(), sess.Workspace, id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !auth.Allowed(sess.Permissions, app.AuthKey) {
+		s.fail(w, runtime.ErrForbidden)
+		return
+	}
+	writeJSON(w, http.StatusOK, navTree(app.Nav, sess.Permissions))
+}
+
+// navTree nests entries under their parents, dropping entries the user may
+// not see (and with them their children). Entries arrive sorted by seq.
+func navTree(entries []meta.NavEntry, perms map[string]bool) []*NavNode {
+	nodes := map[string]*NavNode{}
+	for _, e := range entries {
+		if auth.Allowed(perms, e.AuthKey) {
+			nodes[e.StaticID] = &NavNode{StaticID: e.StaticID, Label: e.Label, Icon: e.Icon, Target: e.Target}
+		}
+	}
+	roots := []*NavNode{}
+	for _, e := range entries {
+		n := nodes[e.StaticID]
+		if n == nil {
+			continue
+		}
+		if e.ParentStaticID == "" {
+			roots = append(roots, n)
+		} else if p := nodes[e.ParentStaticID]; p != nil {
+			p.Children = append(p.Children, n)
+		}
+	}
+	return roots
+}
+
+// clientIP is the TCP peer address. X-Forwarded-For is not trusted: a proxy
+// deployment must be configured explicitly (not in phase 1).
+func clientIP(r *http.Request) netip.Addr {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip, _ := netip.ParseAddr(host)
+	return ip.Unmap()
+}

@@ -1,0 +1,187 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"apx/internal/auth"
+	"apx/internal/db/testdb"
+	"apx/internal/httpapi"
+	"apx/internal/meta"
+	"apx/internal/workspace"
+)
+
+type env struct {
+	t   *testing.T
+	tdb *testdb.DB
+	srv *httptest.Server
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	tdb := testdb.New(t)
+	h := httpapi.New(httpapi.Deps{
+		Auth:  auth.NewService(tdb.Gateway),
+		Cache: meta.NewCache(tdb.Gateway),
+		Dev:   true,
+	})
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return &env{t: t, tdb: tdb, srv: srv}
+}
+
+func (e *env) exec(sql string, args ...any) {
+	e.t.Helper()
+	if _, err := e.tdb.Admin.Exec(context.Background(), sql, args...); err != nil {
+		e.t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+// workspaceWithUser creates a workspace and a user in a group with perms.
+func (e *env) workspaceWithUser(user, pw string, perms ...string) workspace.Workspace {
+	e.t.Helper()
+	ws, err := workspace.Create(context.Background(), e.tdb.Admin, testdb.WorkspaceName())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	hash, _ := auth.HashPassword(pw)
+	e.exec(`insert into apx.app_user(workspace_id, username, password_hash) values ($1, $2, $3)`, ws.ID, user, hash)
+	e.exec(`insert into apx.user_group(workspace_id, name) values ($1, 'g')`, ws.ID)
+	e.exec(`insert into apx.group_member select g.id, u.id from apx.user_group g, apx.app_user u
+		where g.workspace_id = $1 and u.workspace_id = $1`, ws.ID)
+	for _, p := range perms {
+		e.exec(`insert into apx.group_permission select id, $2 from apx.user_group where workspace_id = $1`, ws.ID, p)
+	}
+	return ws
+}
+
+// do sends a request; post bodies get the CSRF header unless noCSRF.
+func (e *env) do(method, path, body string, cookie *http.Cookie, noCSRF bool) *http.Response {
+	e.t.Helper()
+	req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
+	if method != http.MethodGet && !noCSRF {
+		req.Header.Set("X-APX-Request", "1")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { res.Body.Close() })
+	return res
+}
+
+func (e *env) login(ws, user, pw string) *http.Cookie {
+	e.t.Helper()
+	res := e.do("POST", "/api/w/"+ws+"/login", `{"username":"`+user+`","password":"`+pw+`"}`, nil, false)
+	if res.StatusCode != 200 {
+		e.t.Fatalf("login status %d", res.StatusCode)
+	}
+	for _, c := range res.Cookies() {
+		if c.Name == "apx_session" {
+			return c
+		}
+	}
+	e.t.Fatal("no apx_session cookie")
+	return nil
+}
+
+func TestLoginSetsCookie(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw", "Order_View")
+
+	res := e.do("POST", "/api/w/"+ws.Name+"/login", `{"username":"alice","password":"pw"}`, nil, false)
+	if res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var c *http.Cookie
+	for _, ck := range res.Cookies() {
+		if ck.Name == "apx_session" {
+			c = ck
+		}
+	}
+	if c == nil || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("cookie %+v", c)
+	}
+	var body struct {
+		Username    string   `json:"username"`
+		Permissions []string `json:"permissions"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&body)
+	if body.Username != "alice" || len(body.Permissions) != 1 || body.Permissions[0] != "Order_View" {
+		t.Fatalf("body %+v", body)
+	}
+
+	if res := e.do("POST", "/api/w/"+ws.Name+"/login", `{"username":"alice","password":"bad"}`, nil, false); res.StatusCode != 401 {
+		t.Fatalf("bad password status %d", res.StatusCode)
+	}
+
+	if res := e.do("GET", "/api/w/"+ws.Name+"/me", "", c, false); res.StatusCode != 200 {
+		t.Fatalf("me status %d", res.StatusCode)
+	}
+	if res := e.do("POST", "/api/w/"+ws.Name+"/logout", "", c, false); res.StatusCode != 200 {
+		t.Fatalf("logout status %d", res.StatusCode)
+	}
+	if res := e.do("GET", "/api/w/"+ws.Name+"/me", "", c, false); res.StatusCode != 401 {
+		t.Fatalf("me after logout status %d", res.StatusCode)
+	}
+}
+
+func TestCSRFHeaderRequired(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw")
+	res := e.do("POST", "/api/w/"+ws.Name+"/login", `{"username":"alice","password":"pw"}`, nil, true)
+	if res.StatusCode != 403 {
+		t.Fatalf("status %d, want 403", res.StatusCode)
+	}
+}
+
+func TestSessionBoundToWorkspace(t *testing.T) {
+	e := newEnv(t)
+	a := e.workspaceWithUser("alice", "pw")
+	b := e.workspaceWithUser("bob", "pw")
+	c := e.login(a.Name, "alice", "pw")
+	if res := e.do("GET", "/api/w/"+b.Name+"/me", "", c, false); res.StatusCode != 401 {
+		t.Fatalf("cross-workspace session status %d, want 401", res.StatusCode)
+	}
+}
+
+func TestNavFilteredByPermission(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw", "Order_View")
+	e.exec(`insert into apx.app(id, workspace_id, name) values (100, $1, 'Demo')`, ws.ID)
+	e.exec(`insert into apx.nav_entry(app_id, static_id, parent_static_id, seq, label, target, auth_key) values
+		(100, 'home', '', 10, 'Home', '{"page":1}', ''),
+		(100, 'orders', '', 20, 'Orders', '{"page":2}', 'Order_View'),
+		(100, 'admin', '', 30, 'Admin', '{"page":9}', 'Admin'),
+		(100, 'order_new', 'orders', 10, 'New order', '{"page":4}', ''),
+		(100, 'users', 'admin', 10, 'Users', '{"page":10}', '')`)
+	c := e.login(ws.Name, "alice", "pw")
+
+	res := e.do("GET", "/api/w/"+ws.Name+"/app/100/nav", "", c, false)
+	if res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var nav []struct {
+		StaticID string `json:"static_id"`
+		Children []struct {
+			StaticID string `json:"static_id"`
+		} `json:"children"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&nav); err != nil {
+		t.Fatal(err)
+	}
+	if len(nav) != 2 || nav[0].StaticID != "home" || nav[1].StaticID != "orders" {
+		t.Fatalf("nav %+v", nav)
+	}
+	if len(nav[1].Children) != 1 || nav[1].Children[0].StaticID != "order_new" {
+		t.Fatalf("children %+v", nav[1].Children)
+	}
+}

@@ -6,6 +6,7 @@
 //	apx export <workspace> <appID> <dir>
 //	apx user add <workspace> <username> [group ...]   (password read from stdin)
 //	apx group grant <workspace> <group> <PERMISSION_KEY ...>
+//	apx serve
 package main
 
 import (
@@ -13,13 +14,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"apx/internal/auth"
 	"apx/internal/config"
 	"apx/internal/db"
+	"apx/internal/httpapi"
+	"apx/internal/meta"
 	"apx/internal/workspace"
 	"apx/internal/yamlio"
 
@@ -33,7 +39,8 @@ const usage = `usage:
   apx import <workspace> <dir>
   apx export <workspace> <appID> <dir>
   apx user add <workspace> <username> [group ...]   (password from stdin)
-  apx group grant <workspace> <group> <PERMISSION_KEY ...>`
+  apx group grant <workspace> <group> <PERMISSION_KEY ...>
+  apx serve`
 
 func main() {
 	if err := run(context.Background(), config.Load(), os.Args[1:]); err != nil {
@@ -106,6 +113,9 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
 			return addUser(ctx, admin, args[2], args[3], pw, args[4:])
 		})
+
+	case "serve":
+		return serve(ctx, cfg)
 
 	case "group":
 		if len(args) < 5 || args[1] != "grant" {
@@ -193,4 +203,38 @@ func ensureGroup(ctx context.Context, tx pgx.Tx, ws, group string) (int64, error
 		return 0, fmt.Errorf("workspace %q does not exist", ws)
 	}
 	return gid, err
+}
+
+func serve(ctx context.Context, cfg config.Config) error {
+	pool, err := pgxpool.New(ctx, need(cfg.DSN, "APX_DSN"))
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	cache := meta.NewCache(pool)
+	go func() {
+		for ctx.Err() == nil {
+			if err := cache.Listen(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("metadata listener stopped; retrying", "err", err)
+				time.Sleep(2 * time.Second)
+			}
+		}
+	}()
+
+	handler := httpapi.New(httpapi.Deps{
+		Auth:  auth.NewService(pool),
+		Cache: cache,
+		Dev:   cfg.Dev,
+	})
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	slog.Info("apx listening", "addr", cfg.Listen, "dev", cfg.Dev)
+	return srv.ListenAndServe()
 }
