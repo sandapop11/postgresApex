@@ -61,6 +61,7 @@ func TestRender(t *testing.T) {
 func TestLakh(t *testing.T) {
 	for in, want := range map[any]string{
 		1234567.5: "12,34,567.50", "1234567.5": "12,34,567.50", 0: "0.00", "-1234.5": "-1,234.50",
+		-0.001: "0.00", "-0.004": "0.00", "-0.005": "-0.01",
 		999: "999.00", 100000: "1,00,000.00", nil: "", "abc": "abc", "123456789012.345": "1,23,45,67,89,012.35",
 	} {
 		if got := print.Lakh(in); got != want {
@@ -137,7 +138,7 @@ func TestParamsCannotOverrideSessionItems(t *testing.T) {
 	eng := runtime.NewEngine(tdb.Gateway, tdb.WS, meta.NewCache(tdb.Gateway), true)
 
 	for _, k := range []string{"G_STORE", "g_store", "APP_USER", "app_user"} {
-		rows, err := eng.QueryRows(ctx, s, 100, "select :G_STORE as g", map[string]string{k: "OTHER"})
+		rows, err := eng.QueryRows(ctx, s, 100, "select :G_STORE as g", map[string]string{k: "OTHER"}, 100)
 		if !errors.Is(err, runtime.ErrBadRequest) || rows != nil {
 			t.Errorf("param %q: rows %v err %v", k, rows, err)
 		}
@@ -145,7 +146,7 @@ func TestParamsCannotOverrideSessionItems(t *testing.T) {
 			t.Errorf("render param %q: %v", k, err)
 		}
 	}
-	rows, err := eng.QueryRows(ctx, s, 100, "select :G_STORE as g, :P_Y as y", map[string]string{"P_Y": "ok"})
+	rows, err := eng.QueryRows(ctx, s, 100, "select :G_STORE as g, :P_Y as y", map[string]string{"P_Y": "ok"}, 100)
 	if err != nil || len(rows) != 1 || rows[0]["g"] != "MINE" || rows[0]["y"] != "ok" {
 		t.Fatalf("normal param: %v %v", rows, err)
 	}

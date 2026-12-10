@@ -122,19 +122,12 @@ func (p *pageCtx) sessionID() string {
 	return hex.EncodeToString(p.s.IDHash[:8])
 }
 
-// resolve looks an item up: page values → session state → session app
-// items → built-ins. ok=false means unknown (bound as NULL).
+// resolve looks an item up: built-ins → session app items (set at login,
+// e.g. by the login hook) → page values → session state. Built-ins and app
+// items come first so no client-settable page value can shadow them (the
+// same rule as QueryRows' params). ok=false means unknown (bound as NULL).
 func (p *pageCtx) resolve(name string) (string, bool) {
 	n := strings.ToUpper(name)
-	if v, ok := p.vals[n]; ok {
-		return v, true
-	}
-	if v, ok := p.state[n]; ok {
-		return v, true
-	}
-	if v, ok := p.s.AppItems[n]; ok {
-		return v, true
-	}
 	switch n {
 	case "APP_USER":
 		return p.s.Username, true
@@ -145,20 +138,33 @@ func (p *pageCtx) resolve(name string) (string, bool) {
 	case "APP_SESSION":
 		return p.sessionID(), true
 	}
+	if v, ok := p.s.AppItems[n]; ok {
+		return v, true
+	}
+	if v, ok := p.vals[n]; ok {
+		return v, true
+	}
+	if v, ok := p.state[n]; ok {
+		return v, true
+	}
 	return "", false
 }
 
-// itemsJSON is every resolvable item, for apx_api.v().
+// itemsJSON is every resolvable non-built-in item, for apx_api.v() (which
+// answers built-ins itself), with the same precedence as resolve.
 func (p *pageCtx) itemsJSON() map[string]string {
 	m := make(map[string]string, len(p.s.AppItems)+len(p.state)+len(p.vals))
-	for k, v := range p.s.AppItems {
-		m[strings.ToUpper(k)] = v
-	}
 	for k, v := range p.state {
 		m[k] = v
 	}
 	for k, v := range p.vals {
 		m[k] = v
+	}
+	for k, v := range p.s.AppItems {
+		m[strings.ToUpper(k)] = v
+	}
+	for k := range builtinItems {
+		delete(m, k)
 	}
 	return m
 }
@@ -183,7 +189,7 @@ func (p *pageCtx) syncItems(ctx context.Context, tx pgx.Tx) error {
 // query runs workspace SQL with :ITEM binds; results come back in text
 // format so values read exactly as Postgres prints them.
 func (p *pageCtx) query(ctx context.Context, tx pgx.Tx, src string) (pgx.Rows, error) {
-	sql, names, err := sqlbind.Prepare(ctx, tx, src)
+	sql, names, err := sqlbind.Prepare(ctx, tx, p.s.Schema, src)
 	if err != nil {
 		return nil, err
 	}

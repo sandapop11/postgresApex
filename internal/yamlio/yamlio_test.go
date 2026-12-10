@@ -127,3 +127,59 @@ func copyDir(t *testing.T, src, dst string) {
 		t.Fatal(err)
 	}
 }
+
+// writeApp writes a one-page app directory with the given page YAML.
+func writeApp(t *testing.T, page string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "pages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "app.yaml"), []byte("id: 200\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pages", "p00001-x.yaml"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// Minor: a page alias becomes part of an export file name; reject path
+// separators and "..".
+func TestAliasValidated(t *testing.T) {
+	ctx := context.Background()
+	for _, alias := range []string{"../evil", `..\evil`, "a/b", "..", "x y"} {
+		if _, err := yamlio.ReadDir(writeApp(t, "no: 1\nalias: '"+alias+"'\n")); err == nil {
+			t.Errorf("alias %q accepted by import", alias)
+		}
+	}
+	if _, err := yamlio.ReadDir(writeApp(t, "no: 1\nalias: order-list_2\n")); err != nil {
+		t.Fatalf("valid alias: %v", err)
+	}
+
+	// Export refuses an alias written to the database by other means.
+	tdb := setup(t)
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", "testdata/app1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tdb.Admin.Exec(ctx, "update apx.page set alias = '../../escaped' where app_id = 100"); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "a", "b")
+	if err := yamlio.ExportDir(ctx, tdb.Admin, "demo", 100, out); err == nil {
+		t.Fatal("export accepted alias ../../escaped")
+	}
+	if _, err := os.Stat(filepath.Join(out, "..", "..", "escaped.yaml")); err == nil {
+		t.Fatal("file written outside the export dir")
+	}
+}
+
+// Minor: page items may not shadow built-in items.
+func TestBuiltinItemNamesRejected(t *testing.T) {
+	for _, name := range []string{"APP_USER", "app_id", "App_Page_Id", "APP_SESSION"} {
+		page := "no: 1\nitems:\n  - {name: " + name + ", type: text}\n"
+		if _, err := yamlio.ReadDir(writeApp(t, page)); err == nil {
+			t.Errorf("item %s accepted", name)
+		}
+	}
+}

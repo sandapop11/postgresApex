@@ -76,7 +76,7 @@ func (e *Engine) LOV(ctx context.Context, s *auth.Session, appID, pageNo int, it
 		if _, err := p.accept(ctx, tx, req.Items, true); err != nil {
 			return err
 		}
-		inner, names, err := sqlbind.Prepare(ctx, tx, lov.SQL)
+		inner, names, err := sqlbind.Prepare(ctx, tx, p.s.Schema, lov.SQL)
 		if err != nil {
 			return fmt.Errorf("lov %s: %w", lov.Name, err)
 		}
@@ -92,7 +92,9 @@ func (e *Engine) LOV(ctx context.Context, s *auth.Session, appID, pageNo int, it
 		args := sqlbind.Args(names, p.resolve)
 		args = append(args, req.Search)
 		k := fmt.Sprintf("$%d", len(args))
-		sql := fmt.Sprintf("select %s::text, %s::text from (%s\n) q where %s::text = '' or %s::text ilike '%%' || %s::text || '%%' limit %d offset %d",
+		// Ordered by (display, return): paging needs a deterministic order, and
+		// an ORDER BY inside the LOV SQL is not guaranteed to survive wrapping.
+		sql := fmt.Sprintf("select %s::text, %s::text from (%s\n) q where %s::text = '' or %s::text ilike '%%' || %s::text || '%%' order by 1, 2 limit %d offset %d",
 			d, ret, inner, k, d, k, limit+1, offset)
 		rows, err := tx.Query(ctx, sql, args...)
 		if err != nil {

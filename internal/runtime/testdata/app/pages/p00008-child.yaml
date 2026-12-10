@@ -1,0 +1,4 @@
+no: 8
+alias: child
+title: Child of admin
+parent_page: 3

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"apx/internal/auth"
@@ -55,8 +57,10 @@ func newUUID() (string, error) {
 }
 
 // Save stores r (at most MaxSize bytes) for the session's workspace and
-// returns the file id. The bytes live at <dir>/<workspace>/<yyyy>/<mm>/<id>.
+// returns the file id; filename is reduced to its base name ("file" if
+// nothing is left). The bytes live at <dir>/<workspace>/<yyyy>/<mm>/<id>.
 func (st *Store) Save(ctx context.Context, s *auth.Session, filename, mime string, r io.Reader) (string, error) {
+	filename = cleanName(filename)
 	var wsID int64
 	if err := st.pool.QueryRow(ctx, `select id from apx.workspace where name = $1`, s.Workspace).Scan(&wsID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -121,4 +125,15 @@ func (st *Store) Open(ctx context.Context, s *auth.Session, id string) (io.ReadC
 		return nil, fm, err
 	}
 	return f, fm, nil
+}
+
+// cleanName is the base name of an uploaded file name (either slash style),
+// or "file" when nothing usable is left ("", ".", "..", "/").
+func cleanName(name string) string {
+	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
+	switch name {
+	case "", ".", "..", "/":
+		return "file"
+	}
+	return name
 }

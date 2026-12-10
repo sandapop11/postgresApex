@@ -6,6 +6,9 @@ lovs:
   echo6:
     type: sql
     sql: "select coalesce(:P6_RO, '') || '|' || coalesce(:P6_COND, '') || '|' || coalesce(:P6_SECRET, '') as d, 'x' as r"
+  cities_all:
+    type: sql
+    sql: select name, id from city
   karat:
     type: static
     static_values:

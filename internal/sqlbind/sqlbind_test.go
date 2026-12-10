@@ -76,7 +76,7 @@ func TestTypedBinds(t *testing.T) {
 	queryRow := func(src string, dest ...any) {
 		t.Helper()
 		err := tdb.WS.InTx(ctx, wstx.ReqCtx{Schema: ws.Schema}, func(tx pgx.Tx) error {
-			sql, names, err := sqlbind.Prepare(ctx, tx, src)
+			sql, names, err := sqlbind.Prepare(ctx, tx, ws.Schema, src)
 			if err != nil {
 				return err
 			}

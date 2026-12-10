@@ -488,13 +488,16 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 	return cp, nil
 }
 
-// breadcrumb follows ParentPage links up from the page, root first.
+// breadcrumb follows ParentPage links up from the page, root first. Parent
+// pages the user may not open are left out (their titles are not shown).
 func (p *pageCtx) breadcrumb() []Crumb {
 	var rev []Crumb
 	seen := map[int]bool{}
 	for pg := p.page; pg != nil && !seen[pg.No]; pg = p.app.Pages[pg.ParentPage] {
 		seen[pg.No] = true
-		rev = append(rev, Crumb{PageNo: pg.No, Title: pg.Title})
+		if auth.Allowed(p.s.Permissions, pg.AuthKey) {
+			rev = append(rev, Crumb{PageNo: pg.No, Title: pg.Title})
+		}
 		if pg.ParentPage == 0 {
 			break
 		}
@@ -517,7 +520,7 @@ func (p *pageCtx) scopePredicate(ctx context.Context, tx pgx.Tx, pr meta.Process
 		return "", nil, nil
 	}
 	prefix := "select 1 from " + ident(table) + " where ("
-	sql, binds, err := sqlbind.Prepare(ctx, tx, prefix+scope+"\n)")
+	sql, binds, err := sqlbind.Prepare(ctx, tx, p.s.Schema, prefix+scope+"\n)")
 	if err != nil {
 		return "", nil, fmt.Errorf("process %s: scope: %w", pr.StaticID, err)
 	}

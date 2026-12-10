@@ -24,7 +24,8 @@ var (
 )
 
 // UserError maps an error to an HTTP status and a message safe to show.
-// A workspace RAISE EXCEPTION (SQLSTATE P0001) message is shown as-is; other
+// A workspace RAISE EXCEPTION (SQLSTATE P0001) message is shown as-is; a value
+// of the wrong type (22P02, 22007, 22008, 22003) is a 400; other
 // database/internal errors get a generic message with a reference id that
 // is logged with the details. In dev mode the real message is returned.
 func UserError(err error, dev bool) (status int, msg string, ref string) {
@@ -32,6 +33,9 @@ func UserError(err error, dev bool) (status int, msg string, ref string) {
 	switch {
 	case errors.As(err, &pgErr) && pgErr.Code == "P0001":
 		return http.StatusUnprocessableEntity, pgErr.Message, ""
+	case errors.As(err, &pgErr) && badValueCodes[pgErr.Code]:
+		// A client value of the wrong type for its bind (filter, form item).
+		return http.StatusBadRequest, "invalid value: " + pgErr.Message, ""
 	case errors.Is(err, meta.ErrNotFound):
 		return http.StatusNotFound, "not found", ""
 	case errors.Is(err, ErrBadRequest):
@@ -54,3 +58,8 @@ func newRef() string {
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
+
+// badValueCodes are SQLSTATEs raised when a bound value cannot be read as
+// its target type: invalid_text_representation, invalid_datetime_format,
+// datetime_field_overflow, numeric_value_out_of_range.
+var badValueCodes = map[string]bool{"22P02": true, "22007": true, "22008": true, "22003": true}

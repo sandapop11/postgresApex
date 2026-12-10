@@ -111,7 +111,7 @@ func (p *pageCtx) regionData(ctx context.Context, tx pgx.Tx, region *meta.Region
 	var args []any
 	switch region.SourceType {
 	case "sql":
-		sql, names, err := sqlbind.Prepare(ctx, tx, region.Source)
+		sql, names, err := sqlbind.Prepare(ctx, tx, p.s.Schema, region.Source)
 		if err != nil {
 			return nil, fmt.Errorf("region %s: %w", region.StaticID, err)
 		}

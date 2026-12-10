@@ -11,18 +11,23 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// probed caches, per source SQL, the bind names Postgres could not type
-// (bound as text). Metadata SQL is static, so each source is probed once.
-var probed sync.Map // string -> map[string]bool
+// probed caches, per (workspace schema, source SQL), the bind names Postgres
+// could not type (bound as text). Metadata SQL is static, so each source is
+// probed once per schema; the same text can type differently in another
+// workspace (different tables/functions).
+var probed sync.Map // probeKey -> map[string]bool
+
+type probeKey struct{ schema, src string }
 
 var paramRE = regexp.MustCompile(`parameter \$(\d+)`)
 
 // Prepare translates src like Translate, but binds whose type Postgres cannot
 // infer from context (e.g. only used in ":X is null") are emitted as
-// $n::text. The first time a src is seen it is probed with a Parse/Describe
-// inside a savepoint of tx, so a failed probe never aborts tx.
-func Prepare(ctx context.Context, tx pgx.Tx, src string) (sql string, names []string, err error) {
-	if v, ok := probed.Load(src); ok {
+// $n::text. The first time a src is seen for schema it is probed with a
+// Parse/Describe inside a savepoint of tx, so a failed probe never aborts tx.
+func Prepare(ctx context.Context, tx pgx.Tx, schema, src string) (sql string, names []string, err error) {
+	key := probeKey{schema, src}
+	if v, ok := probed.Load(key); ok {
 		return translate(src, v.(map[string]bool))
 	}
 	text := map[string]bool{}
@@ -40,7 +45,7 @@ func Prepare(ctx context.Context, tx pgx.Tx, src string) (sql string, names []st
 			if err := sp.Commit(ctx); err != nil {
 				return "", nil, err
 			}
-			probed.Store(src, text)
+			probed.Store(key, text)
 			return sql, names, nil
 		}
 		if err := sp.Rollback(ctx); err != nil {

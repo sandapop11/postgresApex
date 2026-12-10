@@ -90,6 +90,9 @@ func Lakh(v any) string {
 		return fmt.Sprint(v)
 	}
 	str := r.FloatString(2)
+	if strings.Trim(str, "-0.") == "" {
+		str = "0.00" // a negative value that rounds to zero
+	}
 	neg := strings.HasPrefix(str, "-")
 	str = strings.TrimPrefix(str, "-")
 	ip, frac, _ := strings.Cut(str, ".")
@@ -146,12 +149,9 @@ func Render(ctx context.Context, e *runtime.Engine, s *auth.Session, appID int, 
 	}
 	var rows []map[string]any
 	if strings.TrimSpace(pt.DataSQL) != "" {
-		if rows, err = e.QueryRows(ctx, s, appID, pt.DataSQL, params); err != nil {
+		if rows, err = e.QueryRows(ctx, s, appID, pt.DataSQL, params, maxRows); err != nil {
 			return nil, fmt.Errorf("print template %q: %w", name, err)
 		}
-	}
-	if len(rows) > maxRows {
-		rows = rows[:maxRows]
 	}
 	d := data{Rows: rows, Row: map[string]any{}, Params: params, Today: time.Now().Format("2006-01-02")}
 	if d.Params == nil {

@@ -5,7 +5,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"path/filepath"
 	"strconv"
 
 	"apx/internal/auth"
@@ -35,7 +34,7 @@ func (s *server) handleFileUpload(w http.ResponseWriter, r *http.Request, sess *
 	if typ == "" {
 		typ = "application/octet-stream"
 	}
-	id, err := s.Files.Save(r.Context(), sess, filepath.Base(hdr.Filename), typ, f)
+	id, err := s.Files.Save(r.Context(), sess, hdr.Filename, typ, f)
 	if errors.Is(err, files.ErrTooLarge) {
 		writeError(w, http.StatusRequestEntityTooLarge, err.Error(), "")
 		return

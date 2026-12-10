@@ -98,3 +98,25 @@ func TestSaveTooLarge(t *testing.T) {
 		t.Fatalf("rows %d files left %d", n, left)
 	}
 }
+
+// Minor: an empty or dot-only upload filename is stored as "file".
+func TestSaveEmptyFilename(t *testing.T) {
+	tdb := testdb.New(t)
+	a := session(t, tdb)
+	st := files.NewStore(tdb.Gateway, t.TempDir())
+	ctx := context.Background()
+	for _, name := range []string{"", ".", "..", "/", `\`} {
+		id, err := st.Save(ctx, a, name, "text/plain", strings.NewReader("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc, fm, err := st.Open(ctx, a, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc.Close()
+		if fm.Filename != "file" {
+			t.Errorf("filename %q stored as %q", name, fm.Filename)
+		}
+	}
+}

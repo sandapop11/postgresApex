@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -48,7 +49,39 @@ func ReadDir(dir string) (*meta.App, error) {
 		app.Pages[p.No] = p
 	}
 	normalize(app)
+	if err := validate(app); err != nil {
+		return nil, err
+	}
 	return app, nil
+}
+
+// aliasRE is what a page alias may contain: it becomes part of an export
+// file name (p00001-<alias>.yaml), so no path separators or dots.
+var aliasRE = regexp.MustCompile(`^[A-Za-z0-9_-]{0,64}$`)
+
+// builtinItems are session values every page can read; a page item with one
+// of these names would shadow them.
+var builtinItems = map[string]bool{"APP_USER": true, "APP_ID": true, "APP_PAGE_ID": true, "APP_SESSION": true}
+
+// validate rejects metadata the runtime or exporter cannot use safely.
+func validate(app *meta.App) error {
+	for _, n := range app.AppItems {
+		if builtinItems[strings.ToUpper(n)] {
+			return fmt.Errorf("app item %s: name is reserved", n)
+		}
+	}
+	for _, no := range sortedPageNos(app.Pages) {
+		p := app.Pages[no]
+		if !aliasRE.MatchString(p.Alias) {
+			return fmt.Errorf("page %d: alias %q must match %s", p.No, p.Alias, aliasRE)
+		}
+		for _, it := range p.Items {
+			if builtinItems[strings.ToUpper(it.Name)] {
+				return fmt.Errorf("page %d: item %s: name is reserved", p.No, it.Name)
+			}
+		}
+	}
+	return nil
 }
 
 func readYAML(path string, v any) error {
@@ -322,6 +355,10 @@ func (b *batch) exec(sql string, args ...any) {
 func ExportDir(ctx context.Context, q meta.Querier, workspace string, appID int, dir string) error {
 	app, err := meta.LoadApp(ctx, q, workspace, appID)
 	if err != nil {
+		return err
+	}
+	// Validate before touching dir: an alias is part of a file name.
+	if err := validate(app); err != nil {
 		return err
 	}
 	pagesDir := filepath.Join(dir, "pages")
