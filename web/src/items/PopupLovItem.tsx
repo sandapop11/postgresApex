@@ -4,7 +4,7 @@ import { getLov } from '../api/client'
 import type { LOVResult } from '../api/types'
 import { usePage } from '../render/PageView'
 import type { ItemProps } from '../render/registry'
-import { parentItems, useItem } from './useItem'
+import { errText, parentItems, useItem } from './useItem'
 
 const PAGE = 20
 
@@ -18,6 +18,8 @@ export function PopupLovItem({ item }: ItemProps) {
   const [offset, setOffset] = useState(0)
   const [res, setRes] = useState<LOVResult | null>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [lookupError, setLookupError] = useState('')
   const [shown, setShown] = useState<{ v: string; d: string } | null>(null)
   const timer = useRef<number | undefined>(undefined)
 
@@ -27,9 +29,10 @@ export function PopupLovItem({ item }: ItemProps) {
     if (!open) return
     let live = true
     setLoading(true)
+    setError('')
     getLov(ws, app, pageNo, item.name, { items: bind(), search: query, offset, limit: PAGE })
       .then((r) => { if (live) setRes(r) })
-      .catch(() => { if (live) setRes({ rows: [], more: false }) })
+      .catch((e) => { if (live) { setRes({ rows: [], more: false }); setError(errText(e)) } })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -41,9 +44,10 @@ export function PopupLovItem({ item }: ItemProps) {
   useEffect(() => {
     if (value === '' || shown?.v === value) return
     let live = true
+    setLookupError('')
     getLov(ws, app, pageNo, item.name, { items: bind(), limit: 500 })
       .then((r) => { if (live) setShown({ v: value, d: r.rows.find((x) => x.return === value)?.display ?? value }) })
-      .catch(() => { if (live) setShown({ v: value, d: value }) })
+      .catch((e) => { if (live) { setShown({ v: value, d: value }); setLookupError(errText(e)) } })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, ws, app, pageNo, item.name])
@@ -62,6 +66,7 @@ export function PopupLovItem({ item }: ItemProps) {
           value={value === '' ? '' : shown?.v === value ? shown.d : value} onClick={() => !disabled && setOpen(true)} />
         {value !== '' && !disabled && <Button variant="subtle" size="compact-sm" onClick={() => { setShown(null); set('') }}>Clear</Button>}
       </Group>
+      {lookupError && <Text size="xs" c="red" role="alert">{lookupError}</Text>}
       <Modal opened={open} onClose={() => setOpen(false)} title={item.label || item.name}>
         <Stack gap="xs">
           <TextInput aria-label="Search" placeholder="Search..." value={search} data-autofocus
@@ -71,7 +76,8 @@ export function PopupLovItem({ item }: ItemProps) {
               {res?.rows.map((r) => (
                 <UnstyledButton key={r.return} py={6} px="xs" onClick={() => choose(r.return, r.display)}>{r.display}</UnstyledButton>
               ))}
-              {res && res.rows.length === 0 && <Text c="dimmed" size="sm">No matches</Text>}
+              {error && <Text c="red" size="sm" role="alert">{error}</Text>}
+              {res && !error && res.rows.length === 0 && <Text c="dimmed" size="sm">No matches</Text>}
             </Stack>
           </ScrollArea.Autosize>
           <Group justify="space-between">
