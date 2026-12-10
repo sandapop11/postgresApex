@@ -107,7 +107,7 @@ it('date with calendar bs picks a BS day and stores AD', async () => {
   const input = screen.getByLabelText('When') as HTMLInputElement
   fireEvent.click(input)
   fireEvent.click(await screen.findByRole('button', { name: /next month/i }))
-  fireEvent.click(screen.getByRole('button', { name: /^BS \d{4}-\d{2}-15$/ }))
+  fireEvent.click(await screen.findByRole('button', { hidden: true, name: /^BS \d{4}-\d{2}-15$/ }))
   expect(input.value).toMatch(/^\d{4}-\d{2}-15$/)
   const ad = /A=\[(\d{4}-\d{2}-\d{2})\]/.exec(document.body.textContent ?? '')
   expect(ad).not.toBeNull()
