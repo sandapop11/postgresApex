@@ -1,0 +1,46 @@
+no: 1
+alias: home
+title: Home
+regions:
+  - static_id: welcome
+    type: static
+    title: Welcome
+    col_span: 6
+    settings: {template: "Hello &APP_USER."}
+  - static_id: orders
+    type: grid
+    title: Orders
+    source_type: sql
+    source: select id, customer_name from orders where (:P1_STATUS is null or status_id = :P1_STATUS::int)
+    settings: {page_size: 25, export: true}
+    condition: {type: item_not_null, value: P1_STATUS}
+    columns:
+      - {name: id, hidden: true}
+      - {name: customer_name, heading: Customer, link: {page: 3, items: {P3_ID: "#ID#"}}}
+      - {name: notes, heading: Notes, html_expr: "<b>#NOTES#</b>", escape: false, auth_key: Admin}
+items:
+  - {name: P1_STATUS, type: select, label: Status, lov_name: order_status, region_static_id: orders}
+  - {name: P1_AMOUNT, type: number, label: Amount, settings: {decimals: 2}, required: true}
+buttons:
+  - static_id: new
+    label: New order
+    action: redirect
+    target: {page: 4, clear_cache: true}
+    hot: true
+processes:
+  - static_id: load_defaults
+    point: load
+    type: sql
+    settings: {sql: "select 1 as p1_amount", items_to_return: [P1_AMOUNT]}
+validations:
+  - {static_id: amount_positive, item_name: P1_AMOUNT, type: sql_error, expression: "select case when :P1_AMOUNT::numeric <= 0 then 'Must be positive' end"}
+computations:
+  - {static_id: default_status, item_name: P1_STATUS, point: load, type: static, expression: "1"}
+dynamic_actions:
+  - static_id: status_change
+    event: change
+    selector: {type: item, name: P1_STATUS}
+    client_condition: {type: item_not_null, item: P1_STATUS}
+    actions:
+      - {action: refresh, settings: {regions: [orders]}}
+      - {branch: "false", action: notify, settings: {message: Cleared}}

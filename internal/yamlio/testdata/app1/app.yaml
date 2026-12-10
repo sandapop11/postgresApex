@@ -1,0 +1,29 @@
+id: 100
+alias: demo
+name: Demo ERP
+version: 1.0.0
+home_page: 1
+auth_key: Order_View
+lovs:
+  order_status:
+    type: sql
+    sql: select name, id from order_status order by seq
+  karat:
+    type: static
+    static_values:
+      - {display: "22K", return: "22"}
+      - {display: "24K", return: "24"}
+nav:
+  - static_id: home
+    label: Home
+    target: {page: 1}
+  - static_id: orders
+    label: Orders
+    target: {page: 2}
+    auth_key: Order_View
+app_items: [G_STORE]
+print_templates:
+  job_card:
+    data_sql: select * from orders where id = :P3_ID::int
+    template_html: "<h1>{{.Row.id}}</h1>"
+    page_size: A5

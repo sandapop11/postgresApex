@@ -1,0 +1,379 @@
+// Package yamlio converts apps between YAML files (git-friendly authoring
+// format) and the apx metadata tables.
+//
+// Layout: dir/app.yaml holds the App (without pages); each page lives in
+// dir/pages/p%05d-<alias>.yaml.
+package yamlio
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"apx/internal/meta"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"gopkg.in/yaml.v3"
+)
+
+// ReadDir parses an app directory and applies the same defaults the database
+// applies, so a parsed directory compares equal to its own export.
+func ReadDir(dir string) (*meta.App, error) {
+	app := &meta.App{}
+	if err := readYAML(filepath.Join(dir, "app.yaml"), app); err != nil {
+		return nil, err
+	}
+	app.Pages = map[int]*meta.Page{}
+	files, err := filepath.Glob(filepath.Join(dir, "pages", "*.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		p := &meta.Page{}
+		if err := readYAML(f, p); err != nil {
+			return nil, err
+		}
+		if p.No == 0 {
+			return nil, fmt.Errorf("%s: page number (no) is required", f)
+		}
+		if _, dup := app.Pages[p.No]; dup {
+			return nil, fmt.Errorf("%s: duplicate page %d", f, p.No)
+		}
+		app.Pages[p.No] = p
+	}
+	normalize(app)
+	return app, nil
+}
+
+func readYAML(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func or[T comparable](v, def T) T {
+	var zero T
+	if v == zero {
+		return def
+	}
+	return v
+}
+
+// seq assigns 10, 20, … to entries that left seq at 0 (authors usually omit it).
+func seq(i, s int) int {
+	if s == 0 {
+		return (i + 1) * 10
+	}
+	return s
+}
+
+func settings(m map[string]any) map[string]any {
+	if m == nil {
+		return map[string]any{}
+	}
+	return m
+}
+
+func normalize(app *meta.App) {
+	if app.LOVs == nil {
+		app.LOVs = map[string]*meta.LOV{}
+	}
+	for name, l := range app.LOVs {
+		l.Name = name
+		if l.StaticValues == nil {
+			l.StaticValues = []meta.LOVRow{}
+		}
+	}
+	if app.PrintTemplates == nil {
+		app.PrintTemplates = map[string]*meta.PrintTemplate{}
+	}
+	for name, pt := range app.PrintTemplates {
+		pt.Name = name
+		pt.PageSize = or(pt.PageSize, "A4")
+	}
+	app.HomePage = or(app.HomePage, 1)
+	for i := range app.Nav {
+		app.Nav[i].Seq = seq(i, app.Nav[i].Seq)
+	}
+	for i, n := range app.AppItems {
+		app.AppItems[i] = strings.ToUpper(n)
+	}
+	sort.Strings(app.AppItems)
+
+	for _, p := range app.Pages {
+		p.Mode = or(p.Mode, "normal")
+		for i := range p.Regions {
+			r := &p.Regions[i]
+			r.Seq = seq(i, r.Seq)
+			r.ColSpan = or(r.ColSpan, 12)
+			r.SourceType = or(r.SourceType, "none")
+			r.Settings = settings(r.Settings)
+			for j := range r.Columns {
+				r.Columns[j].Seq = seq(j, r.Columns[j].Seq)
+			}
+		}
+		for i := range p.Items {
+			it := &p.Items[i]
+			it.Name = strings.ToUpper(it.Name)
+			it.Seq = seq(i, it.Seq)
+			it.SourceType = or(it.SourceType, "none")
+			it.Settings = settings(it.Settings)
+		}
+		for i := range p.Buttons {
+			p.Buttons[i].Seq = seq(i, p.Buttons[i].Seq)
+			p.Buttons[i].Action = or(p.Buttons[i].Action, "submit")
+		}
+		for i := range p.Processes {
+			p.Processes[i].Seq = seq(i, p.Processes[i].Seq)
+			p.Processes[i].Settings = settings(p.Processes[i].Settings)
+		}
+		for i := range p.Validations {
+			p.Validations[i].Seq = seq(i, p.Validations[i].Seq)
+			p.Validations[i].ItemName = strings.ToUpper(p.Validations[i].ItemName)
+		}
+		for i := range p.Computations {
+			p.Computations[i].Seq = seq(i, p.Computations[i].Seq)
+			p.Computations[i].ItemName = strings.ToUpper(p.Computations[i].ItemName)
+		}
+		for i := range p.DynamicActions {
+			da := &p.DynamicActions[i]
+			da.Seq = seq(i, da.Seq)
+			for j := range da.Actions {
+				da.Actions[j].Seq = seq(j, da.Actions[j].Seq)
+				da.Actions[j].Branch = or(da.Actions[j].Branch, "true")
+				da.Actions[j].Settings = settings(da.Actions[j].Settings)
+			}
+		}
+		sortPage(p)
+	}
+}
+
+func sortPage(p *meta.Page) {
+	sort.SliceStable(p.Regions, func(i, j int) bool { return p.Regions[i].Seq < p.Regions[j].Seq })
+	sort.SliceStable(p.Items, func(i, j int) bool { return p.Items[i].Seq < p.Items[j].Seq })
+	sort.SliceStable(p.Buttons, func(i, j int) bool { return p.Buttons[i].Seq < p.Buttons[j].Seq })
+	sort.SliceStable(p.Processes, func(i, j int) bool { return p.Processes[i].Seq < p.Processes[j].Seq })
+	sort.SliceStable(p.Validations, func(i, j int) bool { return p.Validations[i].Seq < p.Validations[j].Seq })
+	sort.SliceStable(p.Computations, func(i, j int) bool { return p.Computations[i].Seq < p.Computations[j].Seq })
+	sort.SliceStable(p.DynamicActions, func(i, j int) bool { return p.DynamicActions[i].Seq < p.DynamicActions[j].Seq })
+}
+
+// ImportDir replaces the whole app found in dir inside one transaction and
+// returns its id. The app row itself is upserted (not deleted) so rows that
+// hang off it, such as customizations, survive a re-import. admin must be
+// able to write apx tables.
+func ImportDir(ctx context.Context, admin *pgxpool.Pool, workspace, dir string) (int, error) {
+	app, err := ReadDir(dir)
+	if err != nil {
+		return 0, err
+	}
+	if app.ID == 0 {
+		return 0, errors.New("app.yaml: id is required")
+	}
+	err = pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error {
+		var wsID int64
+		if err := tx.QueryRow(ctx, "select id from apx.workspace where name = $1", workspace).Scan(&wsID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("workspace %q does not exist", workspace)
+			}
+			return err
+		}
+		var owner int64
+		err := tx.QueryRow(ctx, "select workspace_id from apx.app where id = $1", app.ID).Scan(&owner)
+		switch {
+		case err == nil && owner != wsID:
+			return fmt.Errorf("app %d belongs to another workspace", app.ID)
+		case err != nil && !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+		return writeApp(ctx, tx, wsID, app)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return app.ID, nil
+}
+
+func writeApp(ctx context.Context, tx pgx.Tx, wsID int64, app *meta.App) error {
+	b := &batch{ctx: ctx, tx: tx}
+	b.exec(`insert into apx.app(id, workspace_id, alias, name, version, home_page, auth_key)
+		values ($1, $2, $3, $4, $5, $6, $7)
+		on conflict (id) do update set alias = excluded.alias, name = excluded.name, version = excluded.version,
+			home_page = excluded.home_page, auth_key = excluded.auth_key`,
+		app.ID, wsID, app.Alias, app.Name, app.Version, app.HomePage, app.AuthKey)
+	for _, t := range []string{"page", "lov", "nav_entry", "app_item", "print_template"} {
+		b.exec("delete from apx."+t+" where app_id = $1", app.ID)
+	}
+
+	for _, name := range sortedKeys(app.LOVs) {
+		l := app.LOVs[name]
+		b.exec(`insert into apx.lov(app_id, name, type, static_values, sql) values ($1, $2, $3, $4, $5)`,
+			app.ID, name, l.Type, l.StaticValues, l.SQL)
+	}
+	for _, n := range app.Nav {
+		b.exec(`insert into apx.nav_entry(app_id, static_id, parent_static_id, seq, label, icon, target, auth_key)
+			values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			app.ID, n.StaticID, n.ParentStaticID, n.Seq, n.Label, n.Icon, n.Target, n.AuthKey)
+	}
+	for _, it := range app.AppItems {
+		b.exec(`insert into apx.app_item(app_id, name) values ($1, $2)`, app.ID, it)
+	}
+	for _, name := range sortedKeys(app.PrintTemplates) {
+		pt := app.PrintTemplates[name]
+		b.exec(`insert into apx.print_template(app_id, name, data_sql, template_html, page_size)
+			values ($1, $2, $3, $4, $5)`, app.ID, name, pt.DataSQL, pt.TemplateHTML, pt.PageSize)
+	}
+
+	for _, no := range sortedPageNos(app.Pages) {
+		p := app.Pages[no]
+		b.exec(`insert into apx.page(app_id, page_no, alias, title, mode, parent_page, auth_key, js, css)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			app.ID, p.No, p.Alias, p.Title, p.Mode, p.ParentPage, p.AuthKey, p.JS, p.CSS)
+		for _, r := range p.Regions {
+			b.exec(`insert into apx.region(app_id, page_no, static_id, seq, type, title, parent_static_id, col_span,
+					source_type, source, settings, condition, auth_key)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+				app.ID, p.No, r.StaticID, r.Seq, r.Type, r.Title, r.ParentStaticID, r.ColSpan,
+				r.SourceType, r.Source, r.Settings, r.Condition, r.AuthKey)
+			for _, c := range r.Columns {
+				b.exec(`insert into apx.region_column(app_id, page_no, region_static_id, name, seq, heading, format,
+						hidden, link, html_expr, escape, auth_key)
+					values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+					app.ID, p.No, r.StaticID, c.Name, c.Seq, c.Heading, c.Format, c.Hidden, c.Link,
+					c.HTMLExpr, c.Escape, c.AuthKey)
+			}
+		}
+		for _, it := range p.Items {
+			b.exec(`insert into apx.item(app_id, page_no, name, seq, region_static_id, type, label, source_type, source,
+					default_value, lov_name, required, format, settings, condition, auth_key)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+				app.ID, p.No, it.Name, it.Seq, it.RegionStaticID, it.Type, it.Label, it.SourceType, it.Source,
+				it.DefaultValue, it.LOVName, it.Required, it.Format, it.Settings, it.Condition, it.AuthKey)
+		}
+		for _, bt := range p.Buttons {
+			b.exec(`insert into apx.button(app_id, page_no, static_id, seq, region_static_id, label, action, target,
+					hot, condition, auth_key)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+				app.ID, p.No, bt.StaticID, bt.Seq, bt.RegionStaticID, bt.Label, bt.Action, bt.Target,
+				bt.Hot, bt.Condition, bt.AuthKey)
+		}
+		for _, pr := range p.Processes {
+			b.exec(`insert into apx.process(app_id, page_no, static_id, seq, point, type, settings, condition,
+					success_message, error_message)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				app.ID, p.No, pr.StaticID, pr.Seq, pr.Point, pr.Type, pr.Settings, pr.Condition,
+				pr.SuccessMessage, pr.ErrorMessage)
+		}
+		for _, v := range p.Validations {
+			b.exec(`insert into apx.validation(app_id, page_no, static_id, seq, item_name, type, expression, message, condition)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+				app.ID, p.No, v.StaticID, v.Seq, v.ItemName, v.Type, v.Expression, v.Message, v.Condition)
+		}
+		for _, c := range p.Computations {
+			b.exec(`insert into apx.computation(app_id, page_no, static_id, seq, item_name, point, type, expression, condition)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+				app.ID, p.No, c.StaticID, c.Seq, c.ItemName, c.Point, c.Type, c.Expression, c.Condition)
+		}
+		for _, da := range p.DynamicActions {
+			b.exec(`insert into apx.dynamic_action(app_id, page_no, static_id, seq, event, selector, client_condition, auth_key)
+				values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+				app.ID, p.No, da.StaticID, da.Seq, da.Event, da.Selector, da.ClientCondition, da.AuthKey)
+			for _, a := range da.Actions {
+				b.exec(`insert into apx.da_action(app_id, page_no, da_static_id, seq, branch, action, settings)
+					values ($1, $2, $3, $4, $5, $6, $7)`,
+					app.ID, p.No, da.StaticID, a.Seq, a.Branch, a.Action, a.Settings)
+			}
+		}
+	}
+	return b.err
+}
+
+// batch runs statements in order and keeps the first error.
+type batch struct {
+	ctx context.Context
+	tx  pgx.Tx
+	err error
+}
+
+func (b *batch) exec(sql string, args ...any) {
+	if b.err != nil {
+		return
+	}
+	if _, err := b.tx.Exec(b.ctx, sql, args...); err != nil {
+		b.err = fmt.Errorf("%s: %w", strings.Fields(sql)[2], err)
+	}
+}
+
+// ExportDir writes app appID to dir in the ReadDir layout. Existing page
+// files in dir/pages are replaced.
+func ExportDir(ctx context.Context, q meta.Querier, workspace string, appID int, dir string) error {
+	app, err := meta.LoadApp(ctx, q, workspace, appID)
+	if err != nil {
+		return err
+	}
+	pagesDir := filepath.Join(dir, "pages")
+	if err := os.MkdirAll(pagesDir, 0o755); err != nil {
+		return err
+	}
+	old, _ := filepath.Glob(filepath.Join(pagesDir, "p*.yaml"))
+	for _, f := range old {
+		if err := os.Remove(f); err != nil {
+			return err
+		}
+	}
+	if err := writeYAML(filepath.Join(dir, "app.yaml"), app); err != nil {
+		return err
+	}
+	for _, no := range sortedPageNos(app.Pages) {
+		p := app.Pages[no]
+		name := fmt.Sprintf("p%05d-%s.yaml", p.No, or(p.Alias, "page"))
+		if err := writeYAML(filepath.Join(pagesDir, name), p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeYAML(path string, v any) error {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	if err := enc.Close(); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func sortedPageNos(m map[int]*meta.Page) []int {
+	nos := make([]int, 0, len(m))
+	for no := range m {
+		nos = append(nos, no)
+	}
+	sort.Ints(nos)
+	return nos
+}
