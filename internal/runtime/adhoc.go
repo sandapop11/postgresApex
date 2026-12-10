@@ -11,12 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// builtinItems cannot be overridden by caller-supplied params.
+// builtinItems cannot be supplied as caller params.
 var builtinItems = map[string]bool{"APP_USER": true, "APP_ID": true, "APP_PAGE_ID": true, "APP_SESSION": true}
 
 // QueryRows runs workspace SQL for an app outside any page (e.g. print
 // data): :ITEM binds resolve from params (except built-ins such as
-// APP_USER, which always come from the session), then session state, then
+// APP_USER, or session app items, which are rejected with ErrBadRequest),
+// then session state, then
 // session app items. Values are typed like region data (numbers, bools).
 func (e *Engine) QueryRows(ctx context.Context, s *auth.Session, appID int, src string, params map[string]string) ([]map[string]any, error) {
 	app, err := e.Cache.App(ctx, s.Workspace, appID)
@@ -33,9 +34,11 @@ func (e *Engine) QueryRows(ctx context.Context, s *auth.Session, appID int, src 
 	p := &pageCtx{e: e, s: s, app: app, page: &meta.Page{},
 		items: map[string]*meta.Item{}, vals: map[string]string{}, state: state}
 	for k, v := range params {
-		if n := strings.ToUpper(k); !builtinItems[n] {
-			p.vals[n] = v
+		n := strings.ToUpper(k)
+		if _, isApp := s.AppItems[n]; isApp || builtinItems[n] {
+			return nil, fmt.Errorf("%w: parameter %q is reserved", ErrBadRequest, k)
 		}
+		p.vals[n] = v
 	}
 	var out []map[string]any
 	err = p.inTx(ctx, func(tx pgx.Tx) error {

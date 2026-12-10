@@ -39,14 +39,14 @@ func TestRender(t *testing.T) {
 	}
 	eng := runtime.NewEngine(tdb.Gateway, meta.NewCache(tdb.Gateway), true)
 
-	out, err := print.Render(ctx, eng, s, 100, "card", map[string]string{"P_X": "7", "APP_USER": "mallory"})
+	out, err := print.Render(ctx, eng, s, 100, "card", map[string]string{"P_X": "7"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	html := string(out)
 	for _, want := range []string{
 		"&lt;b&gt;x&lt;/b&gt; 12,34,567.50 2081-01-01",
-		"by ram x=7 n=1", // params cannot shadow APP_USER
+		"by ram x=7 n=1",
 		"<!DOCTYPE html>", "@page { size: A5", "window.print()",
 	} {
 		if !strings.Contains(html, want) {
@@ -112,5 +112,41 @@ func TestBSDateAnchors(t *testing.T) {
 	}
 	if prev != "2100-12-30" || n < 36880 || n > 36900 {
 		t.Fatalf("last %s after %d days", prev, n)
+	}
+}
+
+func TestParamsCannotOverrideSessionItems(t *testing.T) {
+	ctx := context.Background()
+	tdb := testdb.New(t)
+	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, _ := auth.HashPassword("pw")
+	if _, err := tdb.Admin.Exec(ctx, `insert into apx.app_user(workspace_id, username, password_hash) values ($1, 'ram', $2)`, ws.ID, hash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, ws.Name, "../runtime/testdata/app"); err != nil {
+		t.Fatal(err)
+	}
+	_, s, err := auth.NewService(tdb.Gateway).Login(ctx, ws.Name, "ram", "pw", netip.MustParseAddr("127.0.0.1"), http.Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AppItems = map[string]string{"G_STORE": "MINE"}
+	eng := runtime.NewEngine(tdb.Gateway, meta.NewCache(tdb.Gateway), true)
+
+	for _, k := range []string{"G_STORE", "g_store", "APP_USER", "app_user"} {
+		rows, err := eng.QueryRows(ctx, s, 100, "select :G_STORE as g", map[string]string{k: "OTHER"})
+		if !errors.Is(err, runtime.ErrBadRequest) || rows != nil {
+			t.Errorf("param %q: rows %v err %v", k, rows, err)
+		}
+		if _, err := print.Render(ctx, eng, s, 100, "card", map[string]string{k: "OTHER"}); !errors.Is(err, runtime.ErrBadRequest) {
+			t.Errorf("render param %q: %v", k, err)
+		}
+	}
+	rows, err := eng.QueryRows(ctx, s, 100, "select :G_STORE as g, :P_Y as y", map[string]string{"P_Y": "ok"})
+	if err != nil || len(rows) != 1 || rows[0]["g"] != "MINE" || rows[0]["y"] != "ok" {
+		t.Fatalf("normal param: %v %v", rows, err)
 	}
 }
