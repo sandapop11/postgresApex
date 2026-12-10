@@ -4,3 +4,6 @@ data/
 /apx.exe
 /apx
 /apx.local.env.ps1
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep

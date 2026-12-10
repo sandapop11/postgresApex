@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"apx/internal/workspace"
 	"apx/internal/wstx"
 	"apx/internal/yamlio"
+	"apx/web"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -252,6 +254,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Cache:  cache,
 		Engine: runtime.NewEngine(pool, ws, cache, cfg.Dev),
 		Files:  files.NewStore(pool, cfg.FilesDir),
+		Web:    webFS(),
 		Dev:    cfg.Dev,
 	})
 	srv := &http.Server{
@@ -264,4 +267,13 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	slog.Info("apx listening", "addr", cfg.Listen, "dev", cfg.Dev)
 	return srv.ListenAndServe()
+}
+
+// webFS is the embedded SPA rooted at dist/.
+func webFS() fs.FS {
+	sub, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		panic(err)
+	}
+	return sub
 }

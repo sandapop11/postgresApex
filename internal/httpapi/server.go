@@ -4,6 +4,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"strconv"
 
@@ -21,6 +22,7 @@ type Deps struct {
 	Cache  *meta.Cache
 	Engine *runtime.Engine
 	Files  *files.Store
+	Web    fs.FS // embedded SPA (web/dist); nil serves API only
 	Dev    bool
 }
 
@@ -51,6 +53,9 @@ func (s *server) routes() {
 	// no custom header possible, so they stay exempt from the CSRF header.
 	s.mux.HandleFunc("GET /api/w/{ws}/files/{id}", s.withSession(s.handleFileDownload))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/print/{name}", s.withSession(s.handlePrint))
+	if s.Web != nil {
+		s.mux.Handle("GET /", spaHandler(s.Web))
+	}
 }
 
 // csrf requires X-APX-Request: 1 on every state-changing request. Browsers
