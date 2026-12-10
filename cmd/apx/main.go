@@ -29,6 +29,7 @@ import (
 	"apx/internal/meta"
 	"apx/internal/runtime"
 	"apx/internal/workspace"
+	"apx/internal/wstx"
 	"apx/internal/yamlio"
 
 	"github.com/jackc/pgx/v5"
@@ -62,14 +63,25 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		if cfg.GatewayPassword == "" {
 			return errors.New("APX_GATEWAY_PASSWORD must be set")
 		}
-		return db.Migrate(ctx, need(cfg.AdminDSN, "APX_ADMIN_DSN"), cfg.GatewayPassword)
+		if err := db.Migrate(ctx, need(cfg.AdminDSN, "APX_ADMIN_DSN"), cfg.GatewayPassword); err != nil {
+			return err
+		}
+		// Re-sync workspace login roles (password from APX_WORKSPACE_SECRET, no
+		// apx_gateway membership) for workspaces created by older versions or
+		// after a secret change.
+		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
+			return workspace.SyncRoles(ctx, admin, cfg.WorkspaceSecret)
+		})
 
 	case "workspace":
 		if len(args) != 3 || args[1] != "create" {
 			return errUsage
 		}
 		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
-			ws, err := workspace.Create(ctx, admin, args[2])
+			if cfg.WorkspaceSecret == "" {
+				return errors.New("APX_WORKSPACE_SECRET (or APX_GATEWAY_PASSWORD) must be set")
+			}
+			ws, err := workspace.Create(ctx, admin, args[2], cfg.WorkspaceSecret)
 			if err == nil {
 				fmt.Printf("workspace %s created (schema %s)\n", ws.Name, ws.Schema)
 			}
@@ -208,11 +220,22 @@ func ensureGroup(ctx context.Context, tx pgx.Tx, ws, group string) (int64, error
 }
 
 func serve(ctx context.Context, cfg config.Config) error {
-	pool, err := pgxpool.New(ctx, need(cfg.DSN, "APX_DSN"))
+	dsn := need(cfg.DSN, "APX_DSN")
+	if cfg.WorkspaceSecret == "" {
+		return errors.New("APX_WORKSPACE_SECRET (or APX_GATEWAY_PASSWORD) must be set")
+	}
+	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+	// Workspace SQL runs on per-workspace pools that log in as ws_<name>;
+	// the gateway role never executes it.
+	ws, err := wstx.NewPools(dsn, cfg.WorkspaceSecret, cfg.WorkspacePoolSize, 0)
+	if err != nil {
+		return err
+	}
+	defer ws.Close()
 
 	cache := meta.NewCache(pool)
 	go func() {
@@ -225,9 +248,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}()
 
 	handler := httpapi.New(httpapi.Deps{
-		Auth:   auth.NewService(pool),
+		Auth:   auth.NewService(pool, ws),
 		Cache:  cache,
-		Engine: runtime.NewEngine(pool, cache, cfg.Dev),
+		Engine: runtime.NewEngine(pool, ws, cache, cfg.Dev),
 		Files:  files.NewStore(pool, cfg.FilesDir),
 		Dev:    cfg.Dev,
 	})

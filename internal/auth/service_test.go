@@ -22,11 +22,11 @@ func setup(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	tdb := testdb.New(t)
-	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName())
+	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{tdb: tdb, ws: ws, svc: auth.NewService(tdb.Gateway)}
+	return &fixture{tdb: tdb, ws: ws, svc: auth.NewService(tdb.Gateway, tdb.WS)}
 }
 
 // addUser creates a user with an argon2 password in a group holding perms.

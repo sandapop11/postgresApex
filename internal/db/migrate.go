@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"apx/internal/pgrole"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -90,11 +92,19 @@ func applyOne(ctx context.Context, conn *pgx.Conn, version, body string) error {
 }
 
 func bootstrap(ctx context.Context, conn *pgx.Conn, gatewayPassword string) error {
+	// A SCRAM verifier, so the password itself is not in the statement text.
+	pw, err := pgrole.PasswordClause(gatewayPassword)
+	if err != nil {
+		return err
+	}
 	stmts := []string{
 		ignoreDuplicate("create role apx_owner nologin"),
 		ignoreDuplicate("create role apx_gateway login noinherit"),
-		"alter role apx_gateway login noinherit password " + quoteLiteral(gatewayPassword),
+		"alter role apx_gateway login noinherit " + pw,
 		`do $$ begin execute format('grant create on database %I to apx_owner', current_database()); end $$`,
+		// Workspace roles get no temp tables: they would outlive a request on a
+		// pooled connection and pg_temp is searched first.
+		`do $$ begin execute format('revoke temporary on database %I from public', current_database()); end $$`,
 		"create schema if not exists apx authorization apx_owner",
 		`create table if not exists apx.schema_migrations(
 			version text primary key,
@@ -103,6 +113,9 @@ func bootstrap(ctx context.Context, conn *pgx.Conn, gatewayPassword string) erro
 	}
 	for _, s := range stmts {
 		if err := execRetry(ctx, conn, s); err != nil {
+			if strings.Contains(s, " password ") {
+				s = "alter role apx_gateway" // never echo the password clause
+			}
 			return fmt.Errorf("%s: %w", firstLine(s), err)
 		}
 	}
@@ -130,10 +143,6 @@ func execRetry(ctx context.Context, conn *pgx.Conn, sql string) error {
 // ignoreDuplicate wraps a role statement so concurrent or repeated runs succeed.
 func ignoreDuplicate(stmt string) string {
 	return "do $$ begin " + stmt + "; exception when duplicate_object or unique_violation then null; end $$"
-}
-
-func quoteLiteral(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 func firstLine(s string) string {

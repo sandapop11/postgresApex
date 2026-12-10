@@ -7,6 +7,8 @@ import (
 
 	"apx/internal/db/testdb"
 	"apx/internal/sqlbind"
+	"apx/internal/workspace"
+	"apx/internal/wstx"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -65,10 +67,15 @@ func TestTypedBinds(t *testing.T) {
 	vals := map[string]string{"A": "5", "D": "2024-04-13", "E": "", "ID": "41"}
 	resolve := func(n string) (string, bool) { v, ok := vals[n]; return v, ok }
 
-	// queryRow runs src through Prepare inside a transaction, as the runtime does.
+	// queryRow runs src through Prepare inside a workspace transaction, as the
+	// runtime does (workspace pool: QueryExecModeExec, no statement cache).
+	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
 	queryRow := func(src string, dest ...any) {
 		t.Helper()
-		err := pgx.BeginFunc(ctx, tdb.Gateway, func(tx pgx.Tx) error {
+		err := tdb.WS.InTx(ctx, wstx.ReqCtx{Schema: ws.Schema}, func(tx pgx.Tx) error {
 			sql, names, err := sqlbind.Prepare(ctx, tx, src)
 			if err != nil {
 				return err

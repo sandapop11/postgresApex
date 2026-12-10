@@ -62,3 +62,29 @@ func TestMigrateIdempotent(t *testing.T) {
 		t.Fatalf("gateway insert into apx.workspace: want 42501, got %v", err)
 	}
 }
+
+// C1: no temp tables for PUBLIC (workspace roles); the gateway may update
+// only the login columns of apx.app_user.
+func TestMigrateHardening(t *testing.T) {
+	ctx := context.Background()
+	tdb := testdb.New(t)
+	var temp bool
+	if err := tdb.Admin.QueryRow(ctx,
+		"select has_database_privilege('public', current_database(), 'TEMPORARY')").Scan(&temp); err != nil {
+		t.Fatal(err)
+	}
+	if temp {
+		t.Fatal("PUBLIC still has TEMPORARY on the database")
+	}
+	if _, err := tdb.Gateway.Exec(ctx,
+		"update apx.app_user set password_hash = null, legacy_hash = null, last_login = now() where false"); err != nil {
+		t.Fatalf("gateway login-column update: %v", err)
+	}
+	for _, col := range []string{"active", "username", "workspace_id"} {
+		_, err := tdb.Gateway.Exec(ctx, "update apx.app_user set "+col+" = "+col+" where false")
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+			t.Fatalf("gateway update of %s: want 42501, got %v", col, err)
+		}
+	}
+}

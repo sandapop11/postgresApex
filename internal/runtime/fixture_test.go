@@ -28,11 +28,11 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	tdb := testdb.New(t)
-	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName())
+	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, tdb: tdb, ws: ws, svc: auth.NewService(tdb.Gateway)}
+	f := &fixture{t: t, tdb: tdb, ws: ws, svc: auth.NewService(tdb.Gateway, tdb.WS)}
 	f.asWorkspace(`
 		create table t (id int primary key, name text not null, secret numeric(10,2), d date);
 		insert into t values (1, 'Alpha', 10.50, '2024-04-13'), (2, 'Beta', 20, null), (3, 'Gamma', null, null);
@@ -46,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 	if _, err := yamlio.ImportDir(ctx, tdb.Admin, ws.Name, "testdata/app"); err != nil {
 		t.Fatal(err)
 	}
-	f.eng = runtime.NewEngine(tdb.Gateway, meta.NewCache(tdb.Gateway), true)
+	f.eng = runtime.NewEngine(tdb.Gateway, tdb.WS, meta.NewCache(tdb.Gateway), true)
 	return f
 }
 

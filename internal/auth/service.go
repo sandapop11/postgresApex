@@ -64,13 +64,16 @@ func Allowed(perms map[string]bool, key string) bool {
 	return perms[key]
 }
 
-// Service implements login and sessions using the gateway pool.
+// Service implements login and sessions. apx.* reads and writes use the
+// gateway pool; workspace hooks (legacy verify, login hook) run on the
+// workspace's own pool.
 type Service struct {
 	pool *pgxpool.Pool
+	ws   *wstx.Pools
 }
 
-func NewService(gateway *pgxpool.Pool) *Service {
-	return &Service{pool: gateway}
+func NewService(gateway *pgxpool.Pool, ws *wstx.Pools) *Service {
+	return &Service{pool: gateway, ws: ws}
 }
 
 // hook function names: fn or schema.fn, lower-case identifiers only.
@@ -119,7 +122,7 @@ func (s *Service) Login(ctx context.Context, workspace, username, password strin
 			return "", nil, fmt.Errorf("invalid legacy_verify_fn %q", *legacyVerify)
 		}
 		var ok bool
-		err := wstx.InTx(ctx, s.pool, rc, func(tx pgx.Tx) error {
+		err := s.ws.InTx(ctx, rc, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, "select coalesce("+*legacyVerify+"($1, $2, $3), false)",
 				name, password, *legacy).Scan(&ok)
 		})
@@ -190,7 +193,7 @@ func (s *Service) runLoginHook(ctx context.Context, rc wstx.ReqCtx, fn, user str
 	hdrJSON, _ := json.Marshal(hdr)
 
 	var raw []byte
-	err := wstx.InTx(ctx, s.pool, rc, func(tx pgx.Tx) error {
+	err := s.ws.InTx(ctx, rc, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select "+fn+"($1, $2::inet, $3::jsonb)", user, ipArg, string(hdrJSON)).Scan(&raw)
 	})
 	if err != nil {

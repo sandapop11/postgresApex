@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"apx/internal/db"
+	"apx/internal/wstx"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +18,9 @@ import (
 
 // GatewayPassword is the apx_gateway password tests set and use.
 const GatewayPassword = "apx_gateway_test"
+
+// WorkspaceSecret derives workspace role passwords in tests (APX_WORKSPACE_SECRET).
+const WorkspaceSecret = "apx_workspace_test"
 
 const defaultAdminDSN = "postgres://postgres:postgres@localhost:5432/postgres"
 
@@ -31,6 +35,8 @@ type DB struct {
 	GatewayDSN string
 	Admin      *pgxpool.Pool
 	Gateway    *pgxpool.Pool
+	// WS holds the per-workspace pools (login as ws_<name>), as `apx serve` does.
+	WS *wstx.Pools
 }
 
 // New creates database apx_test_<random>, migrates it, opens admin and
@@ -67,6 +73,9 @@ func New(t *testing.T) *DB {
 			}
 			d.Admin.Close()
 		}
+		if d.WS != nil {
+			d.WS.Close()
+		}
 		if d.Gateway != nil {
 			d.Gateway.Close()
 		}
@@ -92,6 +101,9 @@ func New(t *testing.T) *DB {
 	}
 	if d.Gateway, err = pgxpool.New(ctx, d.GatewayDSN); err != nil {
 		t.Fatalf("testdb: gateway pool: %v", err)
+	}
+	if d.WS, err = wstx.NewPools(d.GatewayDSN, WorkspaceSecret, 0, 0); err != nil {
+		t.Fatalf("testdb: workspace pools: %v", err)
 	}
 	return d
 }

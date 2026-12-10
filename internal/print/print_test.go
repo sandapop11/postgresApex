@@ -21,7 +21,7 @@ import (
 func TestRender(t *testing.T) {
 	ctx := context.Background()
 	tdb := testdb.New(t)
-	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName())
+	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,11 +33,11 @@ func TestRender(t *testing.T) {
 	if _, err := yamlio.ImportDir(ctx, tdb.Admin, ws.Name, "../runtime/testdata/app"); err != nil {
 		t.Fatal(err)
 	}
-	_, s, err := auth.NewService(tdb.Gateway).Login(ctx, ws.Name, "ram", "pw", netip.MustParseAddr("127.0.0.1"), http.Header{})
+	_, s, err := auth.NewService(tdb.Gateway, tdb.WS).Login(ctx, ws.Name, "ram", "pw", netip.MustParseAddr("127.0.0.1"), http.Header{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng := runtime.NewEngine(tdb.Gateway, meta.NewCache(tdb.Gateway), true)
+	eng := runtime.NewEngine(tdb.Gateway, tdb.WS, meta.NewCache(tdb.Gateway), true)
 
 	out, err := print.Render(ctx, eng, s, 100, "card", map[string]string{"P_X": "7"})
 	if err != nil {
@@ -118,7 +118,7 @@ func TestBSDateAnchors(t *testing.T) {
 func TestParamsCannotOverrideSessionItems(t *testing.T) {
 	ctx := context.Background()
 	tdb := testdb.New(t)
-	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName())
+	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,12 +129,12 @@ func TestParamsCannotOverrideSessionItems(t *testing.T) {
 	if _, err := yamlio.ImportDir(ctx, tdb.Admin, ws.Name, "../runtime/testdata/app"); err != nil {
 		t.Fatal(err)
 	}
-	_, s, err := auth.NewService(tdb.Gateway).Login(ctx, ws.Name, "ram", "pw", netip.MustParseAddr("127.0.0.1"), http.Header{})
+	_, s, err := auth.NewService(tdb.Gateway, tdb.WS).Login(ctx, ws.Name, "ram", "pw", netip.MustParseAddr("127.0.0.1"), http.Header{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.AppItems = map[string]string{"G_STORE": "MINE"}
-	eng := runtime.NewEngine(tdb.Gateway, meta.NewCache(tdb.Gateway), true)
+	eng := runtime.NewEngine(tdb.Gateway, tdb.WS, meta.NewCache(tdb.Gateway), true)
 
 	for _, k := range []string{"G_STORE", "g_store", "APP_USER", "app_user"} {
 		rows, err := eng.QueryRows(ctx, s, 100, "select :G_STORE as g", map[string]string{k: "OTHER"})

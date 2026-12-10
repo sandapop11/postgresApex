@@ -16,15 +16,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Engine executes app metadata for sessions.
+// Engine executes app metadata for sessions. Pool (gateway) reads and
+// writes apx.* (session state); workspace SQL runs on WS, the workspace's
+// own login-role pool.
 type Engine struct {
 	Pool  *pgxpool.Pool // gateway pool
+	WS    *wstx.Pools   // per-workspace pools
 	Cache *meta.Cache
 	Dev   bool
 }
 
-func NewEngine(gateway *pgxpool.Pool, cache *meta.Cache, dev bool) *Engine {
-	return &Engine{Pool: gateway, Cache: cache, Dev: dev}
+func NewEngine(gateway *pgxpool.Pool, ws *wstx.Pools, cache *meta.Cache, dev bool) *Engine {
+	return &Engine{Pool: gateway, WS: ws, Cache: cache, Dev: dev}
 }
 
 // pageCtx is one page being executed for one session.
@@ -140,7 +143,7 @@ func (p *pageCtx) itemsJSON() map[string]string {
 }
 
 func (p *pageCtx) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
-	return wstx.InTx(ctx, p.e.Pool, wstx.ReqCtx{
+	return p.e.WS.InTx(ctx, wstx.ReqCtx{
 		Schema: p.s.Schema, User: p.s.Username, SessionID: p.sessionID(),
 		AppID: p.app.ID, PageNo: p.page.No, Items: p.itemsJSON(),
 	}, fn)

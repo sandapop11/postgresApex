@@ -16,7 +16,7 @@ import (
 
 func newWS(t *testing.T, tdb *testdb.DB) workspace.Workspace {
 	t.Helper()
-	ws, err := workspace.Create(context.Background(), tdb.Admin, testdb.WorkspaceName())
+	ws, err := workspace.Create(context.Background(), tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +31,22 @@ func wantCode(t *testing.T, err error, code string) {
 	}
 }
 
+// onePool is a workspace pool with a single connection, so consecutive
+// transactions reuse the same server session.
+func onePool(t *testing.T, tdb *testdb.DB, ws workspace.Workspace) *pgxpool.Pool {
+	t.Helper()
+	cfg, err := wstx.PoolConfig(tdb.GatewayDSN, testdb.WorkspaceSecret, ws.Schema, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
 func TestWorkspaceIsolation(t *testing.T) {
 	ctx := context.Background()
 	tdb := testdb.New(t)
@@ -40,13 +56,13 @@ func TestWorkspaceIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := wstx.InTx(ctx, tdb.Gateway, wstx.ReqCtx{Schema: b.Schema}, func(tx pgx.Tx) error {
+	err := tdb.WS.InTx(ctx, wstx.ReqCtx{Schema: b.Schema}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "select * from "+a.Schema+".secret")
 		return err
 	})
 	wantCode(t, err, "42501")
 
-	err = wstx.InTx(ctx, tdb.Gateway, wstx.ReqCtx{Schema: b.Schema}, func(tx pgx.Tx) error {
+	err = tdb.WS.InTx(ctx, wstx.ReqCtx{Schema: b.Schema}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "select count(*) from apx.app_user")
 		return err
 	})
@@ -58,17 +74,34 @@ func TestInTxSettings(t *testing.T) {
 	tdb := testdb.New(t)
 	ws := newWS(t, tdb)
 
-	var appUser, item, cur string
-	err := wstx.InTx(ctx, tdb.Gateway,
+	var appUser, item, cur, sess string
+	err := tdb.WS.InTx(ctx,
 		wstx.ReqCtx{Schema: ws.Schema, User: "alice", Items: map[string]string{"P1_X": "5"}},
 		func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, "select apx_api.v('app_user'), apx_api.v('p1_x'), current_user").Scan(&appUser, &item, &cur)
+			return tx.QueryRow(ctx, "select apx_api.v('app_user'), apx_api.v('p1_x'), current_user, session_user").
+				Scan(&appUser, &item, &cur, &sess)
 		})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if appUser != "alice" || item != "5" || cur != ws.Schema {
-		t.Fatalf("got %q %q %q", appUser, item, cur)
+	if appUser != "alice" || item != "5" || cur != ws.Schema || sess != ws.Schema {
+		t.Fatalf("got %q %q %q %q", appUser, item, cur, sess)
+	}
+}
+
+// InTx refuses a pool that is not logged in as the workspace role (e.g. the
+// gateway pool).
+func TestInTxRejectsForeignPool(t *testing.T) {
+	ctx := context.Background()
+	tdb := testdb.New(t)
+	ws := newWS(t, tdb)
+	ran := false
+	err := wstx.InTx(ctx, tdb.Gateway, wstx.ReqCtx{Schema: ws.Schema}, func(tx pgx.Tx) error {
+		ran = true
+		return nil
+	})
+	if err == nil || ran {
+		t.Fatalf("gateway pool accepted: err=%v ran=%v", err, ran)
 	}
 }
 
@@ -76,17 +109,7 @@ func TestNoLeakAfterTx(t *testing.T) {
 	ctx := context.Background()
 	tdb := testdb.New(t)
 	ws := newWS(t, tdb)
-
-	cfg, err := pgxpool.ParseConfig(tdb.GatewayDSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.MaxConns = 1
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
+	pool := onePool(t, tdb, ws)
 
 	var defaultPath string
 	if err := pool.QueryRow(ctx, "select current_setting('search_path')").Scan(&defaultPath); err != nil {
@@ -104,13 +127,13 @@ func TestNoLeakAfterTx(t *testing.T) {
 
 	var user, path string
 	var apxUser *string
-	err = pool.QueryRow(ctx,
+	err := pool.QueryRow(ctx,
 		"select current_user, current_setting('search_path'), nullif(current_setting('apx.user', true), '')").
 		Scan(&user, &path, &apxUser)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if user != "apx_gateway" || path != defaultPath || apxUser != nil {
+	if user != ws.Schema || path != defaultPath || apxUser != nil {
 		t.Fatalf("leaked state: user=%q path=%q apx.user=%v", user, path, apxUser)
 	}
 }

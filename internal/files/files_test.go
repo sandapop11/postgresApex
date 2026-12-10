@@ -23,7 +23,7 @@ import (
 func session(t *testing.T, tdb *testdb.DB) *auth.Session {
 	t.Helper()
 	ctx := context.Background()
-	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName())
+	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func session(t *testing.T, tdb *testdb.DB) *auth.Session {
 		ws.ID, hash); err != nil {
 		t.Fatal(err)
 	}
-	_, s, err := auth.NewService(tdb.Gateway).Login(ctx, ws.Name, "u", "pw", netip.MustParseAddr("127.0.0.1"), http.Header{})
+	_, s, err := auth.NewService(tdb.Gateway, tdb.WS).Login(ctx, ws.Name, "u", "pw", netip.MustParseAddr("127.0.0.1"), http.Header{})
 	if err != nil {
 		t.Fatal(err)
 	}

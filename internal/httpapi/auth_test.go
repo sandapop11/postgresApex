@@ -28,9 +28,9 @@ func newEnv(t *testing.T) *env {
 	tdb := testdb.New(t)
 	cache := meta.NewCache(tdb.Gateway)
 	h := httpapi.New(httpapi.Deps{
-		Auth:   auth.NewService(tdb.Gateway),
+		Auth:   auth.NewService(tdb.Gateway, tdb.WS),
 		Cache:  cache,
-		Engine: runtime.NewEngine(tdb.Gateway, cache, true),
+		Engine: runtime.NewEngine(tdb.Gateway, tdb.WS, cache, true),
 		Files:  files.NewStore(tdb.Gateway, t.TempDir()),
 		Dev:    true,
 	})
@@ -49,7 +49,7 @@ func (e *env) exec(sql string, args ...any) {
 // workspaceWithUser creates a workspace and a user in a group with perms.
 func (e *env) workspaceWithUser(user, pw string, perms ...string) workspace.Workspace {
 	e.t.Helper()
-	ws, err := workspace.Create(context.Background(), e.tdb.Admin, testdb.WorkspaceName())
+	ws, err := workspace.Create(context.Background(), e.tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
 	if err != nil {
 		e.t.Fatal(err)
 	}
