@@ -167,3 +167,36 @@ func TestRenderNotFound(t *testing.T) {
 		t.Fatal("want error for missing row")
 	}
 }
+
+// DA action settings keep source (set_value js|process needs it on the
+// client) but never carry SQL.
+func TestRenderDAActionSettings(t *testing.T) {
+	f := newFixture(t)
+	s := f.login("viewer")
+	p, err := f.eng.RenderPage(context.Background(), s, 100, 6, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var da *runtime.ClientDA
+	for i := range p.DynamicActions {
+		if p.DynamicActions[i].StaticID == "da_fill" {
+			da = &p.DynamicActions[i]
+		}
+	}
+	if da == nil || len(da.Actions) != 2 {
+		t.Fatalf("da_fill missing: %+v", p.DynamicActions)
+	}
+	if got := da.Actions[0].Settings["source"]; got != "js" {
+		t.Fatalf("action 1 source = %v, settings %v", got, da.Actions[0].Settings)
+	}
+	if got := da.Actions[1].Settings["source"]; got != "process" {
+		t.Fatalf("action 2 source = %v, settings %v", got, da.Actions[1].Settings)
+	}
+	if _, ok := da.Actions[1].Settings["sql"]; ok {
+		t.Fatalf("action sql leaked: %v", da.Actions[1].Settings)
+	}
+	b, _ := json.Marshal(p)
+	if strings.Contains(string(b), "da_secret_sql") {
+		t.Fatalf("DA sql leaked: %s", b)
+	}
+}

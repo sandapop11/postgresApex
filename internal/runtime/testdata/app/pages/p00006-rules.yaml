@@ -30,3 +30,10 @@ computations:
   - {static_id: b_submit, item_name: P6_B, point: submit, type: static, expression: submitted}
 processes:
   - {static_id: echo, point: ajax, type: sql, settings: {sql: "select coalesce(:P6_RO, '') || '|' || coalesce(:P6_COND, '') || '|' || coalesce(:P6_SECRET, '') as p6_out", items_to_return: P6_OUT}}
+dynamic_actions:
+  - static_id: da_fill
+    event: change
+    selector: {type: item, name: P6_A}
+    actions:
+      - {seq: 1, action: set_value, settings: {items: [P6_B], source: js, value: "values.P6_A + '!'"}}
+      - {seq: 2, action: set_value, settings: {items: [P6_OUT], source: process, process: echo, items_to_submit: [P6_RO], sql: "select da_secret_sql"}}

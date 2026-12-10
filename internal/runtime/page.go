@@ -91,14 +91,22 @@ type ClientDA struct {
 	Actions         []meta.DAAction `json:"actions"`
 }
 
-// serverOnlySettings are settings keys that carry SQL or server-side
-// details and never reach the client.
+// serverOnlySettings are region/item settings keys that carry SQL or
+// server-side details and never reach the client.
 var serverOnlySettings = map[string]bool{"schema_sql": true, "sql": true, "source": true}
 
+// serverOnlyDASettings are the dynamic-action settings keys that never reach
+// the client. source stays: set_value reads it (static|js|process).
+var serverOnlyDASettings = map[string]bool{"schema_sql": true, "sql": true}
+
 func clientSettings(m map[string]any) map[string]any {
+	return without(m, serverOnlySettings)
+}
+
+func without(m map[string]any, drop map[string]bool) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
-		if !serverOnlySettings[k] {
+		if !drop[k] {
 			out[k] = v
 		}
 	}
@@ -481,7 +489,7 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 		cd := ClientDA{StaticID: da.StaticID, Seq: da.Seq, Event: da.Event, Selector: da.Selector,
 			ClientCondition: da.ClientCondition, Actions: make([]meta.DAAction, 0, len(da.Actions))}
 		for _, a := range da.Actions {
-			a.Settings = clientSettings(a.Settings)
+			a.Settings = without(a.Settings, serverOnlyDASettings)
 			cd.Actions = append(cd.Actions, a)
 		}
 		cp.DynamicActions = append(cp.DynamicActions, cd)
