@@ -20,12 +20,7 @@ func pathInt(r *http.Request, name string) (int, error) {
 // handlePage renders a page; query parameters set page items (?P3_ID=5)
 // and ?clear=1 clears the page's session state first.
 func (s *server) handlePage(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
-	app, err := appID(r)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	page, err := pathInt(r, "page")
+	app, page, err := pageParams(r)
 	if err != nil {
 		s.fail(w, err)
 		return

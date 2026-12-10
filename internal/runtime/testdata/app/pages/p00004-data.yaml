@@ -1,0 +1,31 @@
+no: 4
+alias: data
+title: Data
+regions:
+  - static_id: many
+    type: report
+    title: Many
+    source_type: sql
+    source: select g as n, 'row ' || g as label from generate_series(1, 30) g
+    settings: {page_size: 7}
+  - static_id: byid
+    type: report
+    title: By id
+    source_type: sql
+    source: select * from t where id = :P4_ID
+  - static_id: names
+    type: grid
+    title: Names
+    source_type: table
+    source: t
+    columns:
+      - {name: name, heading: Name}
+      - {name: secret, heading: Secret, auth_key: CostPrice_View}
+  - static_id: hidden_region
+    type: report
+    title: Admins only
+    source_type: sql
+    source: select 1 as x
+    auth_key: Admin
+items:
+  - {name: P4_ID, type: hidden}

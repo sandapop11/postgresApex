@@ -68,6 +68,28 @@ func (e *Engine) open(ctx context.Context, s *auth.Session, appID, pageNo int) (
 	return p, nil
 }
 
+// applyItems sets the page item values: a value sent by the client (only
+// for items of this page the user may use; other keys are ignored), else
+// session state, and the item default when the result is empty.
+func (p *pageCtx) applyItems(in map[string]string) {
+	req := make(map[string]string, len(in))
+	for k, v := range in {
+		if n := strings.ToUpper(k); p.items[n] != nil {
+			req[n] = v
+		}
+	}
+	for name, it := range p.items {
+		v, ok := req[name]
+		if !ok {
+			v = p.state[name]
+		}
+		if v == "" {
+			v = it.DefaultValue
+		}
+		p.vals[name] = v
+	}
+}
+
 // sessionID is the non-secret session handle exposed as APP_SESSION.
 func (p *pageCtx) sessionID() string {
 	if len(p.s.IDHash) < 8 {

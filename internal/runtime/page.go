@@ -111,15 +111,10 @@ func (e *Engine) RenderPage(ctx context.Context, s *auth.Session, appID, pageNo 
 		return nil, err
 	}
 
-	req := map[string]string{}
 	clear := false
 	for k, v := range params {
 		if strings.EqualFold(k, "clear") {
 			clear = v == "1"
-			continue
-		}
-		if n := strings.ToUpper(k); p.items[n] != nil {
-			req[n] = v
 		}
 	}
 	if clear {
@@ -132,16 +127,7 @@ func (e *Engine) RenderPage(ctx context.Context, s *auth.Session, appID, pageNo 
 			return nil, err
 		}
 	}
-	for name, it := range p.items {
-		v, ok := req[name]
-		if !ok {
-			v = p.state[name]
-		}
-		if v == "" {
-			v = it.DefaultValue
-		}
-		p.vals[name] = v
-	}
+	p.applyItems(params)
 
 	var cp *ClientPage
 	err = p.inTx(ctx, func(tx pgx.Tx) error {
