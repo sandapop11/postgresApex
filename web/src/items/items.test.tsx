@@ -91,6 +91,19 @@ it('select re-requests its LOV when a parent item changes', async () => {
   expect(lovCalls[1].body.items).toEqual({ P_A: '7' })
 })
 
+it('parent_items names are matched case-insensitively (upper-cased)', async () => {
+  values = { P_A: '5' }
+  await show([
+    item('P_A', 'text', { label: 'Parent' }),
+    item('P_S', 'select', { label: 'Child', lov_name: 'KIDS', settings: { parent_items: 'p_a' } }),
+  ])
+  await waitFor(() => expect(lovCalls.length).toBe(1))
+  expect(lovCalls[0].body.items).toEqual({ P_A: '5' })
+  fireEvent.change(screen.getByLabelText('Parent'), { target: { value: '7' } })
+  await waitFor(() => expect(lovCalls.length).toBe(2))
+  expect(lovCalls[1].body.items).toEqual({ P_A: '7' })
+})
+
 it('select uses the static lov from the page without fetching', async () => {
   await show([item('P_S', 'select', { label: 'Pick', lov: [{ display: 'One', return: '1' }] })])
   expect(lovCalls.length).toBe(0)

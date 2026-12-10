@@ -33,7 +33,7 @@ All configuration comes from environment variables.
 | `APX_GATEWAY_PASSWORD` | `migrate` | Password set on role `apx_gateway` |
 | `APX_WORKSPACE_SECRET` | `migrate`, `workspace create`, `serve` | Secret from which each workspace role's login password is derived (never stored). Falls back to `APX_GATEWAY_PASSWORD`. After changing it, run `apx migrate` again to re-sync the role passwords |
 | `APX_WORKSPACE_POOL_SIZE` | `serve` | Maximum connections per workspace pool (default 4) |
-| `APX_LISTEN` | `serve` | Listen address (default `:8080`) |
+| `APX_LISTEN` | `serve`, `dev` | Listen address (default `:8080`; `apx dev` defaults to `127.0.0.1:8080`, loopback only) |
 | `APX_FILES_DIR` | `serve` | Directory for uploaded files (default `./data/files`) |
 | `APX_DEV` | `serve` | `1` enables dev mode (set automatically by `apx dev`) |
 | `APX_DEMO_ADMIN_PASSWORD`, `APX_DEMO_VIEWER_PASSWORD` | `demo-setup.ps1`, E2E | Passwords of the demo users `admin` and `viewer`. The setup script uses them only when it creates a user; the E2E tests log in with them |
@@ -68,7 +68,6 @@ demo workspace:
 . .\apx.local.env.ps1
 npm --prefix web ci
 npm --prefix web run build          # output goes to web/dist, embedded by go build
-git checkout -- web/dist/.gitkeep    # vite empties web/dist; keep the tracked placeholder
 .\scripts\demo-setup.ps1
 ```
 
@@ -90,8 +89,13 @@ password). Pass `-NoBuild` to reuse an existing `apx.exe`.
 `apx dev <workspace> <dir>` runs the server in dev mode and re-imports the
 app YAML whenever a file in `<dir>` changes; open pages re-render from the new
 metadata without a full reload (an import error is printed and shown in the
-browser instead). Open
-<http://localhost:8080/w/demo/login> and sign in as `admin` or `viewer`.
+browser instead). If the watcher cannot start, `apx dev` exits with an error.
+Open <http://localhost:8080/w/demo/login> and sign in as `admin` or `viewer`;
+you land on the demo app's home page
+(<http://localhost:8080/w/demo/app/100/page/1>). After login without a `next`
+URL the SPA opens the home page of the workspace's only app, or the app list at
+`/w/<workspace>` when there are several (or none); `/w/<workspace>/app/<id>`
+opens that app's home page (`home_page` in `app.yaml`).
 
 `apx serve` runs the server without the file watcher. For front-end work,
 `npm --prefix web run dev` starts the Vite dev server, which proxies `/api` to
@@ -171,7 +175,22 @@ export an app with `apx export`.
 The YAML fields are the `yaml` tags of the structs in
 [`internal/meta/types.go`](internal/meta/types.go). The `settings` keys of each
 region, item and process type, print template fields and condition types are
-listed in the package doc comment at the top of that file.
+listed in the package doc comment at the top of that file, together with the
+dynamic action settings, `client_condition` shapes and region column fields.
+
+Region data (report, grid, chart, json_form schema) follows the APEX refresh
+model: it loads with the page and reloads only on a `refresh` dynamic action,
+a `dialog_closed` refresh or a submit result's refresh (plus the region's own
+paging, sorting and filtering). Changing an item does not requery a region by
+itself; item values are read when the region fetches. To filter a region by an
+item, add a `change` dynamic action on the item with
+`{action: refresh, settings: {regions: [<region>]}}` (see
+`demo/app/pages/p00002-orders.yaml`). A refresh returns paged regions to page 1.
+
+A column's `html_expr` is shown as text by default. With `escape: false` the
+template itself is HTML, but the substituted `#COL#` / `&ITEM.` values are
+always HTML-escaped (like a static region with `raw_html: true`); a value is
+never inserted as raw HTML.
 
 Print templates (`print_templates` in `app.yaml`) have `data_sql` (binds
 `:ITEM` from the URL parameters and the session), `template_html` (Go

@@ -1,5 +1,6 @@
 import '@mantine/core/styles.css'
 import '@mantine/notifications/styles.css'
+// @mantine/dates is a peer of @rjsf/mantine: json_form date/time widgets render its components.
 import '@mantine/dates/styles.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

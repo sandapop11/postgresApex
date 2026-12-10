@@ -102,6 +102,6 @@ it('typing in another item neither refetches nor remounts the form; refreshRegio
   expect(JSON.parse(schemaCalls()[1][1].body as string).items).toMatchObject({ P5_OTHER: 'xy' })
   expect(screen.getByLabelText(/Name/)).toBe(name) // still mounted while refetching
   release()
-  await new Promise((r) => setTimeout(r, 20))
-  expect(screen.getByLabelText(/Name/)).toBeTruthy()
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Reload' }) as HTMLButtonElement).disabled).toBe(false))
+  expect(screen.getByLabelText(/Name/)).toBe(name)
 })

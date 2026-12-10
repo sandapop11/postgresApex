@@ -243,8 +243,9 @@ func ensureGroup(ctx context.Context, tx pgx.Tx, ws, group string) (int64, error
 }
 
 // serve runs the HTTP server. devSetup, if not nil (apx dev), is called
-// with the metadata cache and returns the dev event hub to serve.
-func serve(ctx context.Context, cfg config.Config, devSetup func(*meta.Cache) *httpapi.DevEvents) error {
+// with the metadata cache and returns the dev event hub to serve; its error
+// stops serve.
+func serve(ctx context.Context, cfg config.Config, devSetup func(*meta.Cache) (*httpapi.DevEvents, error)) error {
 	dsn := need(cfg.DSN, "APX_DSN")
 	if cfg.WorkspaceSecret == "" {
 		return errors.New("APX_WORKSPACE_SECRET (or APX_GATEWAY_PASSWORD) must be set")
@@ -274,7 +275,9 @@ func serve(ctx context.Context, cfg config.Config, devSetup func(*meta.Cache) *h
 
 	var events *httpapi.DevEvents
 	if devSetup != nil {
-		events = devSetup(cache)
+		if events, err = devSetup(cache); err != nil {
+			return err
+		}
 	}
 	handler := httpapi.New(httpapi.Deps{
 		Auth:      auth.NewService(pool, ws),

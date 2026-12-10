@@ -30,6 +30,7 @@ const devDebounce = 300 * time.Millisecond
 // "reload"; a failed import is printed and sent as "error", with no reload.
 func dev(ctx context.Context, cfg config.Config, ws, dir string) error {
 	cfg.Dev = true
+	cfg.Listen = devListen(os.Getenv("APX_LISTEN"))
 	_ = os.Setenv("APX_DEV", "1")
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
@@ -42,7 +43,7 @@ func dev(ctx context.Context, cfg config.Config, ws, dir string) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	return serve(ctx, cfg, func(cache *meta.Cache) *httpapi.DevEvents {
+	return serve(ctx, cfg, func(cache *meta.Cache) (*httpapi.DevEvents, error) {
 		events := httpapi.NewDevEvents()
 		reimport := func() {
 			id, err := yamlio.ImportDir(ctx, admin, ws, dir)
@@ -56,13 +57,43 @@ func dev(ctx context.Context, cfg config.Config, ws, dir string) error {
 			events.Publish("reload", strconv.Itoa(id))
 		}
 		reimport()
-		go func() {
-			if err := watchDir(ctx, dir, devDebounce, nil, reimport); err != nil {
-				slog.Error("apx dev: watcher stopped", "err", err)
-			}
-		}()
-		return events
+		if err := startWatch(ctx, dir, devDebounce, reimport); err != nil {
+			return nil, fmt.Errorf("watch %s: %w", dir, err)
+		}
+		return events, nil
 	})
+}
+
+// devListen is the address `apx dev` listens on: APX_LISTEN when set,
+// otherwise loopback only (dev mode is not meant to be reachable from the
+// network).
+func devListen(explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	return "127.0.0.1:8080"
+}
+
+// startWatch runs watchDir in the background once its watches are in
+// place; an error setting them up is returned instead.
+func startWatch(ctx context.Context, dir string, debounce time.Duration, fn func()) error {
+	ready := make(chan struct{})
+	done := make(chan error, 1)
+	go func() { done <- watchDir(ctx, dir, debounce, ready, fn) }()
+	select {
+	case <-ready:
+	case err := <-done:
+		if err == nil {
+			err = ctx.Err()
+		}
+		return err
+	}
+	go func() {
+		if err := <-done; err != nil {
+			slog.Error("apx dev: watcher stopped", "err", err)
+		}
+	}()
+	return nil
 }
 
 // watchDir calls fn after YAML files in dir or dir/pages change, once per

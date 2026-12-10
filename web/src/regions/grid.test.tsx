@@ -82,12 +82,23 @@ it('shows html_expr literally when escape is true', async () => {
   expect(await screen.findByText('<b>Bob</b>')).toBeTruthy()
 })
 
-it('renders raw html only when escape is false', async () => {
+it('escape false renders the template as HTML but still escapes substituted values', async () => {
   data.columns[2].escape = false
+  data.columns[2].html_expr = '<b>#NAME#</b><i>&P2_X.</i>'
+  page.values = { P2_X: '<script>alert(1)</script>' }
+  data.rows[0].name = '<img src=x onerror=alert(1)>'
   try {
-    renderPage()
-    await screen.findByText('Bob', { selector: 'b' })
-  } finally { data.columns[2].escape = true }
+    const { container } = renderPage()
+    const b = await screen.findByText('<img src=x onerror=alert(1)>', { selector: 'b' })
+    expect(b.querySelector('img')).toBeNull()
+    expect(screen.getByText('<script>alert(1)</script>', { selector: 'i' })).toBeTruthy()
+    expect(container.querySelector('script, img')).toBeNull()
+  } finally {
+    data.columns[2].escape = true
+    data.columns[2].html_expr = '<b>#NAME#</b>'
+    page.values = {}
+    data.rows[0].name = 'Bob'
+  }
 })
 
 it('link column navigates with substituted items', async () => {

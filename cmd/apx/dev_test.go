@@ -121,3 +121,25 @@ func TestWatchDirNewPagesDir(t *testing.T) {
 	}
 	waitFor(t, "import after page write", func() bool { return calls.Load() > before })
 }
+
+// apx dev listens on loopback unless APX_LISTEN says otherwise.
+func TestDevListen(t *testing.T) {
+	if got := devListen(""); got != "127.0.0.1:8080" {
+		t.Fatalf("default: %q", got)
+	}
+	if got := devListen(":9090"); got != ":9090" {
+		t.Fatalf("explicit: %q", got)
+	}
+}
+
+// A watcher that cannot start is an error (apx dev exits), not a log line.
+func TestStartWatchFails(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := startWatch(ctx, filepath.Join(t.TempDir(), "missing"), time.Millisecond, func() {}); err == nil {
+		t.Fatal("startWatch on a missing directory: no error")
+	}
+	if err := startWatch(ctx, t.TempDir(), time.Millisecond, func() {}); err != nil {
+		t.Fatalf("startWatch: %v", err)
+	}
+}

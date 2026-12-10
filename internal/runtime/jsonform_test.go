@@ -52,6 +52,13 @@ func TestJSONFormSchema(t *testing.T) {
 	if _, _, err = f.eng.JSONFormSchema(ctx, s, 100, 9, "jf_empty", nil); !errors.Is(err, meta.ErrNotFound) {
 		t.Errorf("zero rows: %v", err)
 	}
+	// A NULL or non-object schema: 400 (the client cannot render it).
+	for _, id := range []string{"jf_null", "jf_array"} {
+		_, _, err = f.eng.JSONFormSchema(ctx, s, 100, 9, id, nil)
+		if status, _, _ := runtime.UserError(err, false); status != http.StatusBadRequest {
+			t.Errorf("%s: %d (%v)", id, status, err)
+		}
+	}
 }
 
 // schema_sql (like report SQL) never reaches the client.

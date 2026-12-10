@@ -3,13 +3,19 @@ import type { ClientRegion } from '../api/types'
 import { Buttons } from './Buttons'
 import { RegionItems } from './ItemHost'
 import { usePage } from './PageView'
+import { RegionErrorBoundary } from './RegionErrorBoundary'
 import { getRegion, regionRendersItems } from './registry'
 
 /**
  * Renders one region via the registry, then (as its children) its items unless the region type lays them out
- * itself (form), its child regions nested in a grid, and its buttons.
+ * itself (form), its child regions nested in a grid, and its buttons. A region that throws while rendering shows
+ * an error box in its place; the rest of the page keeps working.
  */
 export function RegionHost({ region }: { region: ClientRegion }) {
+  return <RegionErrorBoundary id={region.static_id}><RegionBody region={region} /></RegionErrorBoundary>
+}
+
+function RegionBody({ region }: { region: ClientRegion }) {
   const { page, hidden } = usePage()
   if (hidden.has(region.static_id)) return null
   const kids = page.regions.filter((r) => r.parent_static_id === region.static_id)

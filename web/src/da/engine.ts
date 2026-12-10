@@ -48,7 +48,7 @@ function pick(values: Record<string, string>, names: string[]): Record<string, s
   return out
 }
 
-/** Runs one action; returns false to stop the remaining actions (cancelled confirm). */
+/** Runs one action; returns false to stop the remaining actions (cancelled confirm, failed submit/process). */
 async function runAction(a: DAAction, store: PageActions, depth: number): Promise<boolean> {
   const s = a.settings ?? {}
   const names = [...list(s.items), ...list(s.regions), ...list(s.buttons)]
@@ -78,7 +78,7 @@ async function runAction(a: DAAction, store: PageActions, depth: number): Promis
       break
     }
     case 'refresh': await Promise.all(list(s.regions).map((r) => store.refreshRegion(r))); break
-    case 'submit': await store.submit(str(s.button)); break
+    case 'submit': return (await store.submit(str(s.button)))?.ok === true // failed or blocked: stop
     case 'server_process': {
       const res = await runProcess(store.ws, store.app, store.pageNo, str(s.process), pick(store.getValues(), list(s.items_to_submit)))
       await applyResult(store, res)

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PageView } from './PageView'
+import { registerRegion } from './registry'
 import '../regions'
 import '../items'
 import type { ClientPage } from '../api/types'
@@ -73,4 +74,36 @@ it('renders the items of any region type, form items once', async () => {
   expect(((await screen.findByLabelText('Status')) as HTMLInputElement).value).toBe('Ready')
   expect(screen.getAllByLabelText('Name')).toHaveLength(1)
   expect((screen.getByLabelText('Odd item') as HTMLInputElement).value).toBe('x')
+})
+
+it('a region that throws shows an error box; the rest of the page still renders', async () => {
+  registerRegion('test_boom', () => { throw new Error('schema is null') })
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const broken: ClientPage = {
+      ...page,
+      regions: [
+        { static_id: 'bad', seq: 1, type: 'test_boom', title: 'Bad', col_span: 12, settings: {} },
+        { static_id: 'ok', seq: 2, type: 'static', title: 'Fine', col_span: 12, settings: { template: 'still here' } },
+      ],
+    }
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(broken), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    renderPage()
+    expect(await screen.findByText('still here')).toBeTruthy()
+    expect(screen.getByText(/Region bad could not be displayed/)).toBeTruthy()
+    expect(screen.getByText(/schema is null/)).toBeTruthy()
+  } finally { spy.mockRestore() }
+})
+
+it('a raw_html static region renders its template as HTML with substituted values escaped', async () => {
+  const raw: ClientPage = {
+    ...page,
+    regions: [{ static_id: 'r', seq: 1, type: 'static', title: '', col_span: 12, settings: { raw_html: true, template: '<b>&P2_WHO.</b>' } }],
+    values: { P2_WHO: '<img src=x onerror=alert(1)><script>alert(2)</script>' },
+  }
+  fetchMock.mockResolvedValue(new Response(JSON.stringify(raw), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  const { container } = renderPage()
+  const b = await screen.findByText('<img src=x onerror=alert(1)><script>alert(2)</script>', { selector: 'b' })
+  expect(b.children).toHaveLength(0)
+  expect(container.querySelector('img, script')).toBeNull()
 })

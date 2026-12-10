@@ -1,4 +1,4 @@
-import type { FieldError, Nav } from '../api/types'
+import type { FieldError, Nav, SubmitResult } from '../api/types'
 
 /** Events that dynamic actions listen to. `depth` counts engine-caused change cascades. */
 export type DAEvent =
@@ -47,7 +47,8 @@ export interface PageActions {
   setHidden: (name: string, on: boolean) => void
   setDisabled: (name: string, on: boolean) => void
   refreshRegion: (id: string) => Promise<void>
-  submit: (button: string) => Promise<unknown>
+  /** Submits the page; undefined when it did not reach the server (client validation, network error). */
+  submit: (button: string) => Promise<SubmitResult | undefined>
   /** Navigates to the target, or opens it as a modal when the target page is modal. */
   openTarget: (nav: Nav | undefined, from?: { region?: string }) => Promise<void>
   confirm: (message: string) => Promise<boolean>

@@ -43,8 +43,8 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    // vite empties web/dist (removing the tracked .gitkeep), so restore it after the build.
-    command: 'npm --prefix web run build && git checkout -- web/dist/.gitkeep && go run ./cmd/apx serve',
+    // web/public/.gitkeep is copied into web/dist by the build, so the tracked placeholder survives.
+    command: 'npm --prefix web run build && go run ./cmd/apx serve',
     cwd: path.join(__dirname, '..'),
     url: `${url}/w/demo/login`,
     reuseExistingServer: true,

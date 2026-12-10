@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { bindDynamicActions } from './engine'
 import { createEvents, type PageActions } from './events'
-import type { ClientDA, ClientPage } from '../api/types'
+import type { ClientDA, ClientPage, SubmitResult } from '../api/types'
 
 function fakeStore(initial: Record<string, string> = {}) {
   const vals = { ...initial }
@@ -19,7 +19,7 @@ function fakeStore(initial: Record<string, string> = {}) {
     setHidden: (n, on) => { if (on) hidden.add(n); else hidden.delete(n) },
     setDisabled: vi.fn(),
     refreshRegion: vi.fn(async () => {}),
-    submit: vi.fn(async () => undefined),
+    submit: vi.fn(async (): Promise<SubmitResult | undefined> => ({ ok: true, items: {} })),
     openTarget: vi.fn(async () => {}),
     confirm: vi.fn(async () => true),
     notify: vi.fn(),
@@ -78,6 +78,28 @@ it('a confirm returning true lets the submit run', async () => {
   bindDynamicActions(pageOf([clickSubmit()]), store)
   expect(await store.events.emit({ type: 'click', name: 'SAVE' })).toBe(true)
   expect(store.submit).toHaveBeenCalledWith('SAVE')
+})
+
+it('a failed submit stops the remaining actions', async () => {
+  const da: ClientDA = {
+    static_id: 'da2b', seq: 1, event: 'click', selector: { type: 'button', name: 'SAVE' },
+    actions: [
+      { seq: 1, branch: 'true', action: 'submit', settings: { button: 'SAVE' } },
+      { seq: 2, branch: 'true', action: 'notify', settings: { message: 'Saved' } },
+    ],
+  }
+  for (const res of [{ ok: false, items: {}, errors: [{ item: 'P4_A', message: 'bad' }] }, undefined]) {
+    const store = fakeStore()
+    vi.mocked(store.submit).mockResolvedValue(res)
+    const unbind = bindDynamicActions(pageOf([da]), store)
+    expect(await store.events.emit({ type: 'click', name: 'SAVE' })).toBe(false)
+    expect(store.notify).not.toHaveBeenCalled()
+    unbind()
+  }
+  const store = fakeStore()
+  bindDynamicActions(pageOf([da]), store)
+  expect(await store.events.emit({ type: 'click', name: 'SAVE' })).toBe(true)
+  expect(store.notify).toHaveBeenCalledWith('Saved', undefined)
 })
 
 it('server_process posts only items_to_submit and applies returned items', async () => {

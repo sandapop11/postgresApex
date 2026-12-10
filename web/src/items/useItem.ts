@@ -11,12 +11,11 @@ export function useItem(item: ClientItem) {
   return { value, set, disabled: disabled.has(item.name) }
 }
 
-/** settings.parent_items as a list (accepts an array or a comma-separated string). */
+/** settings.parent_items as a list of upper-cased item names (accepts an array or a comma-separated string). */
 export function parentItems(item: ClientItem): string[] {
   const p = item.settings.parent_items
-  if (Array.isArray(p)) return p.map(String).filter(Boolean)
-  if (typeof p === 'string') return p.split(/[,:]/).map((s) => s.trim()).filter(Boolean)
-  return []
+  const raw = Array.isArray(p) ? p.map(String) : typeof p === 'string' ? p.split(/[,:]/) : []
+  return raw.map((s) => s.trim().toUpperCase()).filter(Boolean)
 }
 
 export const splitMulti = (v: string): string[] => (v === '' ? [] : v.split(':'))

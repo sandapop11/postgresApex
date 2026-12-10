@@ -29,6 +29,52 @@
 //
 // Conditions: {type: always|button|item_not_null|item_null|item_equals|sql_exists,
 // value, sql}; item_equals uses value "P1_X=val".
+//
+// Region columns (grid/report `columns`):
+//
+//	name       result column (lower case)
+//	heading    header text
+//	format     '' | number | number:N | money | date | date_bs | datetime | badge | image
+//	hidden     not shown (still usable in templates and links)
+//	link       a Nav ({page, items, clear_cache} or {url}); item values may use
+//	           #COL# (this row) and &ITEM. (page values); url "print:<template>?P=&P."
+//	           opens a print template in a new tab
+//	html_expr  cell template with #COL# and &ITEM. placeholders
+//	escape     default true: html_expr is shown as plain text. false: the
+//	           html_expr template itself is HTML, but the substituted #COL# /
+//	           &ITEM. values are still HTML-escaped (as in a static region with
+//	           raw_html); a column value is never inserted as raw HTML
+//	auth_key   column only for users with this permission
+//
+// Dynamic actions: event load (selector {type: page}), change ({type: item,
+// name}), click ({type: button, name}) or dialog_closed ({type: page}, or
+// {type: region, name} for dialogs opened from that region's links/buttons).
+// Each action has seq, branch (true|false: which client_condition outcome
+// runs it, default true), action and settings:
+//
+//	show|hide|enable|disable {items, regions, buttons}  (lists or "A,B")
+//	clear       {items}
+//	set_value   {items (or item), source: static|js|process, value, process, items_to_submit}
+//	            static: value as is; js: value is a JS expression with
+//	            `values` in scope; process: runs ajax process `process` with
+//	            the items_to_submit values and sets items from its result
+//	refresh     {regions}: reload region data (paging back to page 1)
+//	submit      {button}: submit the page; a failed submit stops the chain
+//	server_process {process, items_to_submit}: run an ajax process and apply
+//	            its result (items, messages, errors); failure stops the chain
+//	open_modal  {target: Nav}
+//	confirm     {message}: Cancel stops the remaining actions (and a
+//	            button's own action)
+//	notify      {message, color}
+//	js          {code}: runs with `values` and `api` {setValue, refresh, submit}
+//
+// DA action settings reach the browser except sql/schema_sql; never put SQL
+// or secrets in them. client_condition (evaluated in the browser on the
+// current values; absent means true):
+//
+//	{type: item_equals, item, value}
+//	{type: item_not_null, item}
+//	{type: js, expression}   JS expression with `values` in scope
 package meta
 
 import "errors"

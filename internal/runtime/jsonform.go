@@ -16,9 +16,9 @@ import (
 // schema and ui_schema, jsonb) in a workspace transaction. The region must
 // be visible (unknown and invisible regions are meta.ErrNotFound, as for
 // RegionData); request items may be used as binds under the accept rule but
-// are not saved to session state. A missing schema_sql or a non-json_form
-// region is ErrBadRequest; a query returning no rows is meta.ErrNotFound.
-// A NULL ui_schema becomes {}.
+// are not saved to session state. A missing schema_sql, a non-json_form
+// region, or a schema that is NULL or not a JSON object is ErrBadRequest; a
+// query returning no rows is meta.ErrNotFound. A NULL ui_schema becomes {}.
 func (e *Engine) JSONFormSchema(ctx context.Context, s *auth.Session, appID, pageNo int, regionID string, items map[string]string) (schema, uiSchema json.RawMessage, err error) {
 	p, err := e.open(ctx, s, appID, pageNo)
 	if err != nil {
@@ -58,6 +58,9 @@ func (e *Engine) JSONFormSchema(ctx context.Context, s *auth.Session, appID, pag
 		if err != nil {
 			return fmt.Errorf("region %s: %w", regionID, err)
 		}
+		if !isJSONObject(sc) {
+			return fmt.Errorf("%w: region %s: schema_sql returned no JSON object schema", ErrBadRequest, regionID)
+		}
 		schema, uiSchema = sc, ui
 		if len(uiSchema) == 0 {
 			uiSchema = json.RawMessage("{}")
@@ -68,4 +71,9 @@ func (e *Engine) JSONFormSchema(ctx context.Context, s *auth.Session, appID, pag
 		return nil, nil, err
 	}
 	return schema, uiSchema, nil
+}
+
+func isJSONObject(b []byte) bool {
+	var m map[string]json.RawMessage
+	return json.Unmarshal(b, &m) == nil && m != nil
 }

@@ -10,7 +10,8 @@ import { targetHref } from '../shell/Nav'
 
 /**
  * One table cell. Priority: html_expr, link, image, badge, plain text.
- * html_expr is raw HTML only when escape === false; otherwise it is shown as text.
+ * html_expr is shown as text unless escape === false; then the template itself is HTML, but the substituted
+ * #COL# / &ITEM. values are still HTML-escaped (like a static region's raw_html). Values are never raw HTML.
  */
 export function CellRenderer({ col, row, region }: { col: ColumnInfo; row: Record<string, unknown>; region?: string }) {
   const { ws, app, values, openTarget } = usePage()
@@ -18,7 +19,7 @@ export function CellRenderer({ col, row, region }: { col: ColumnInfo; row: Recor
   const text = formatValue(v, col.format ?? '')
 
   if (col.html_expr) {
-    if (col.escape === false) return <span dangerouslySetInnerHTML={{ __html: substitute(col.html_expr, values, row, false) }} />
+    if (col.escape === false) return <span dangerouslySetInnerHTML={{ __html: substitute(col.html_expr, values, row) }} />
     return <span>{substitute(col.html_expr, values, row, false)}</span>
   }
   if (col.link && isPrintUrl(col.link.url)) {

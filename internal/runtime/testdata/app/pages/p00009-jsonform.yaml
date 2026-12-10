@@ -25,6 +25,18 @@ regions:
     settings:
       item: P9_DATA
       schema_sql: "select '{}'::jsonb as schema, '{}'::jsonb as ui_schema where false"
+  - static_id: jf_null
+    type: json_form
+    title: Null schema
+    settings:
+      item: P9_DATA
+      schema_sql: "select null::jsonb as schema, null::jsonb as ui_schema"
+  - static_id: jf_array
+    type: json_form
+    title: Array schema
+    settings:
+      item: P9_DATA
+      schema_sql: "select '[1]'::jsonb as schema, null::jsonb as ui_schema"
 items:
   - {name: P9_DATA, type: hidden, label: Data}
   - {name: P9_TITLE, type: text, label: Title}
