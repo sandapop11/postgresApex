@@ -1,5 +1,5 @@
 import type {
-  ClientPage, LOVRequest, LOVResult, Me, NavTree, RegionData, RegionDataRequest, SubmitResult,
+  ClientPage, LOVRequest, LOVResult, Me, NavTree, RegionData, RegionDataRequest, SubmitResult, SavedView, ViewConfig,
 } from './types'
 
 /** Error from the API. `status` 0 means the request never got a response. */
@@ -65,6 +65,8 @@ async function request<T>(method: string, path: string, body?: unknown, opts: Op
 }
 
 export const apiGet = <T>(path: string, opts?: Opts): Promise<T> => request<T>('GET', path, undefined, opts)
+export const apiPut = <T>(path: string, body?: unknown, opts?: Opts): Promise<T> => request<T>('PUT', path, body, opts)
+export const apiDelete = <T>(path: string, opts?: Opts): Promise<T> => request<T>('DELETE', path, undefined, opts)
 export const apiPost = <T>(path: string, body?: unknown, opts?: Opts): Promise<T> => request<T>('POST', path, body, opts)
 
 const pagePath = (ws: string, app: number | string, page: number | string) =>
@@ -81,6 +83,16 @@ export function getRegionData(
   const full: RegionDataRequest = { items: {}, offset: 0, limit: 0, sort: [], filters: [], ...req }
   return apiPost<RegionData>(`${pagePath(ws, app, page)}/region/${encodeURIComponent(region)}/data`, full)
 }
+
+const viewsPath = (ws: string, app: number | string, page: number | string, region: string) =>
+  `${pagePath(ws, app, page)}/region/${encodeURIComponent(region)}/views`
+
+export const getViews = (ws: string, app: number | string, page: number | string, region: string) =>
+  apiGet<SavedView[]>(viewsPath(ws, app, page, region))
+export const putView = (ws: string, app: number | string, page: number | string, region: string, name: string, config: ViewConfig) =>
+  apiPut<SavedView>(`${viewsPath(ws, app, page, region)}/${encodeURIComponent(name)}`, config)
+export const deleteView = (ws: string, app: number | string, page: number | string, region: string, name: string) =>
+  apiDelete<{ ok: boolean }>(`${viewsPath(ws, app, page, region)}/${encodeURIComponent(name)}`)
 
 export function submitPage(
   ws: string, app: number | string, page: number | string, items: Record<string, string>, button: string,

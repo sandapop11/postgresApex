@@ -177,3 +177,13 @@ export interface NavEntry {
   children?: NavEntry[]
 }
 export type NavTree = NavEntry[]
+
+export interface ViewConfig {
+  sort: SortSpec[]
+  filters: Filter[]
+  hidden_columns: string[]
+}
+export interface SavedView {
+  name: string
+  config: ViewConfig
+}
