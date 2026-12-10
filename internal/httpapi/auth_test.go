@@ -12,6 +12,7 @@ import (
 	"apx/internal/db/testdb"
 	"apx/internal/httpapi"
 	"apx/internal/meta"
+	"apx/internal/runtime"
 	"apx/internal/workspace"
 )
 
@@ -24,10 +25,12 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	tdb := testdb.New(t)
+	cache := meta.NewCache(tdb.Gateway)
 	h := httpapi.New(httpapi.Deps{
-		Auth:  auth.NewService(tdb.Gateway),
-		Cache: meta.NewCache(tdb.Gateway),
-		Dev:   true,
+		Auth:   auth.NewService(tdb.Gateway),
+		Cache:  cache,
+		Engine: runtime.NewEngine(tdb.Gateway, cache, true),
+		Dev:    true,
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)

@@ -26,6 +26,7 @@ import (
 	"apx/internal/db"
 	"apx/internal/httpapi"
 	"apx/internal/meta"
+	"apx/internal/runtime"
 	"apx/internal/workspace"
 	"apx/internal/yamlio"
 
@@ -223,9 +224,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}()
 
 	handler := httpapi.New(httpapi.Deps{
-		Auth:  auth.NewService(pool),
-		Cache: cache,
-		Dev:   cfg.Dev,
+		Auth:   auth.NewService(pool),
+		Cache:  cache,
+		Engine: runtime.NewEngine(pool, cache, cfg.Dev),
+		Dev:    cfg.Dev,
 	})
 	srv := &http.Server{
 		Addr:              cfg.Listen,

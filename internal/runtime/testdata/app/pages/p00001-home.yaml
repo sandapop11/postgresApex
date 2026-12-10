@@ -1,0 +1,8 @@
+no: 1
+alias: home
+title: Home
+regions:
+  - static_id: hello
+    type: static
+    title: Hello
+    settings: {template: "Hello &APP_USER."}

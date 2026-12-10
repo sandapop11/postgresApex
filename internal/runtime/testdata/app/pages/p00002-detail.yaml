@@ -1,0 +1,40 @@
+no: 2
+alias: detail
+title: Detail
+parent_page: 1
+regions:
+  - static_id: info
+    type: form
+    title: Info
+    settings: {table: t, pk_column: id}
+  - static_id: costs
+    type: report
+    title: Costs
+    source_type: sql
+    source: select id, name, secret from t where id = :P2_ID
+    auth_key: CostPrice_View
+  - static_id: list
+    type: report
+    title: List
+    source_type: sql
+    source: select id, name, secret from t order by id
+    columns:
+      - {name: secret, heading: Secret, auth_key: CostPrice_View}
+  - static_id: empty_state
+    type: static
+    title: Nothing chosen
+    condition: {type: item_null, value: P2_ID}
+    settings: {template: "Pick a row"}
+items:
+  - {name: P2_ID, type: hidden, region_static_id: info, source_type: column, source: id}
+  - {name: P2_NAME, type: text, label: Name, region_static_id: info, source_type: column, source: name}
+  - {name: P2_SECRET, type: number, label: Secret, region_static_id: info, source_type: column, source: secret, auth_key: CostPrice_View}
+  - {name: P2_KARAT, type: select, label: Karat, lov_name: karat, region_static_id: info, default_value: "22"}
+  - {name: P2_LOADED_BY, type: display_only, label: Loaded by, region_static_id: info}
+computations:
+  - {static_id: who, item_name: P2_LOADED_BY, point: load, type: sql, expression: "select apx_api.v('APP_USER') || ' via ' || coalesce(:P2_ID, '-')"}
+processes:
+  - static_id: fetch
+    point: load
+    type: form_fetch
+    settings: {table: t, pk_column: id, pk_item: P2_ID}

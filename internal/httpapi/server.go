@@ -16,9 +16,10 @@ const cookieName = "apx_session"
 
 // Deps are the services the HTTP layer uses.
 type Deps struct {
-	Auth  *auth.Service
-	Cache *meta.Cache
-	Dev   bool
+	Auth   *auth.Service
+	Cache  *meta.Cache
+	Engine *runtime.Engine
+	Dev    bool
 }
 
 type server struct {
@@ -38,6 +39,7 @@ func (s *server) routes() {
 	s.mux.HandleFunc("POST /api/w/{ws}/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/w/{ws}/me", s.withSession(s.handleMe))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/nav", s.withSession(s.handleNav))
+	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/page/{page}", s.withSession(s.handlePage))
 }
 
 // csrf requires X-APX-Request: 1 on every state-changing request. Browsers

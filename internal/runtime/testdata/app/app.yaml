@@ -1,0 +1,10 @@
+id: 100
+alias: test
+name: Runtime test app
+home_page: 1
+lovs:
+  karat:
+    type: static
+    static_values:
+      - {display: "22K", return: "22"}
+      - {display: "24K", return: "24"}
