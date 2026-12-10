@@ -1,26 +1,25 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Alert, Grid, Loader, Title } from '@mantine/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useParams, useSearchParams } from 'react-router-dom'
-import { getPage, submitPage } from '../api/client'
-import type { ClientPage, FieldError, SubmitResult } from '../api/types'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { getPage } from '../api/client'
+import type { ClientPage, FieldError } from '../api/types'
+import { bindDynamicActions } from '../da/engine'
+import { createEvents, type PageActions } from '../da/events'
+import { targetHref } from '../shell/Nav'
+import { Buttons } from './Buttons'
+import { useModalHost, type ModalCtl } from './modalContext'
 import { RegionHost } from './RegionHost'
+import { submitPage, type SubmitCtx } from './submit'
+import { confirmDialog, notify } from './ui'
 
-export interface PageStore {
-  ws: string
-  app: string
-  pageNo: number
+export interface PageStore extends PageActions {
   page: ClientPage
   values: Record<string, string>
-  setValue: (name: string, value: string) => void
   hidden: ReadonlySet<string>
   disabled: ReadonlySet<string>
-  setHidden: (name: string, on: boolean) => void
-  setDisabled: (name: string, on: boolean) => void
-  /** Invalidates the TanStack Query cache entry ['region', ws, app, page, id]. */
-  refreshRegion: (id: string) => Promise<void>
-  /** Minimal submit; Task 15 replaces it with the full submit flow. */
-  submit: (button: string) => Promise<SubmitResult | undefined>
+  /** Registers a client-side validator run before every submit; returns an unregister function. */
+  registerPreSubmit: (fn: () => FieldError[]) => () => void
   submitting: boolean
   errors: FieldError[]
   pageErrors: string[]
@@ -41,46 +40,120 @@ function toggle(set: ReadonlySet<string>, name: string, on: boolean): ReadonlySe
   return next
 }
 
-function PageStoreProvider({ ws, app, page, children }: { ws: string; app: string; page: ClientPage; children: ReactNode }) {
+interface ProviderProps { ws: string; app: string; page: ClientPage; modal?: ModalCtl; children: ReactNode }
+
+function PageStoreProvider({ ws, app, page, modal, children }: ProviderProps) {
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const host = useModalHost()
   const [values, setValues] = useState<Record<string, string>>(page.values)
+  const valuesRef = useRef(page.values)
   const [hidden, setHiddenSet] = useState<ReadonlySet<string>>(new Set())
   const [disabled, setDisabledSet] = useState<ReadonlySet<string>>(new Set())
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<FieldError[]>([])
   const [pageErrors, setPageErrors] = useState<string[]>([])
+  const events = useMemo(createEvents, [])
+  const validators = useRef(new Set<() => FieldError[]>())
+  // Latest router/modal handles for the stable action object below.
+  const env = useRef({ navigate, qc, host, modal })
+  env.current = { navigate, qc, host, modal }
 
-  const setValue = useCallback((name: string, v: string) => setValues((p) => ({ ...p, [name]: v })), [])
-  const setHidden = useCallback((n: string, on: boolean) => setHiddenSet((s) => toggle(s, n, on)), [])
-  const setDisabled = useCallback((n: string, on: boolean) => setDisabledSet((s) => toggle(s, n, on)), [])
-  const refreshRegion = useCallback(
-    (id: string) => qc.invalidateQueries({ queryKey: ['region', ws, app, String(page.page_no), id] }),
-    [qc, ws, app, page.page_no],
-  )
-
-  const submit = useCallback(async (button: string) => {
-    setSubmitting(true)
-    try {
-      const res = await submitPage(ws, app, page.page_no, values, button)
-      setValues((p) => ({ ...p, ...(res.items ?? {}) }))
-      setErrors(res.errors ?? [])
-      setPageErrors(res.page_errors ?? [])
-      return res
-    } catch (e) {
-      setErrors([])
-      setPageErrors([e instanceof Error ? e.message : String(e)])
-      return undefined
-    } finally {
-      setSubmitting(false)
+  // Stable for the life of this page: the DA engine holds on to it.
+  const actions = useMemo<SubmitCtx>(() => {
+    const pageNo = page.page_no
+    const commit = (v: Record<string, string>) => { valuesRef.current = v; setValues(v) }
+    const self: SubmitCtx = {
+      ws, app, pageNo, events,
+      getValues: () => valuesRef.current,
+      setValue: (name, v, depth = 0) => {
+        if ((valuesRef.current[name] ?? '') === v) return
+        commit({ ...valuesRef.current, [name]: v })
+        void events.emit({ type: 'change', name, depth })
+      },
+      applyItems: (items) => commit({ ...valuesRef.current, ...items }),
+      setHidden: (n, on) => setHiddenSet((s) => toggle(s, n, on)),
+      setDisabled: (n, on) => setDisabledSet((s) => toggle(s, n, on)),
+      refreshRegion: (id) => env.current.qc.invalidateQueries({ queryKey: ['region', ws, app, String(pageNo), id] }),
+      submit: (button) => submitPage(self, button),
+      openTarget: async (nav, from) => {
+        const href = targetHref(ws, app, nav)
+        if (!nav || href === undefined) return
+        const { navigate: go, qc: client, host: modals } = env.current
+        if (nav.url !== undefined || !nav.page) { window.location.assign(href); return }
+        // Fetch the target to learn its mode; the result seeds the page cache so a normal navigation doesn't refetch.
+        const qs = new URLSearchParams(nav.items ?? {})
+        if (nav.clear_cache) qs.set('clear', '1')
+        const no = nav.page
+        let target: ClientPage | undefined
+        try {
+          target = await client.fetchQuery({
+            queryKey: ['page', ws, app, String(no), qs.toString()],
+            queryFn: () => getPage(ws, app, no, Object.fromEntries(qs)),
+            gcTime: 5000,
+          })
+        } catch { /* let the destination page show the error */ }
+        if (target?.mode === 'modal' && modals) {
+          modals.open({ ws, app, page: target, opener: { events, applyItems: self.applyItems, region: from?.region } })
+        } else {
+          modals?.closeAll()
+          go(href)
+        }
+      },
+      confirm: confirmDialog,
+      notify,
+      setErrors,
+      setPageErrors,
+      closeDialog: (items) => env.current.modal?.close(items),
+      setSubmitting,
+      preSubmit: () => [...validators.current].flatMap((v) => v()),
     }
-  }, [ws, app, page.page_no, values])
+    return self
+  }, [ws, app, page.page_no, events])
+
+  useEffect(() => bindDynamicActions(page, actions), [page, actions])
 
   const store = useMemo<PageStore>(() => ({
-    ws, app, pageNo: page.page_no, page, values, setValue, hidden, disabled, setHidden, setDisabled,
-    refreshRegion, submit, submitting, errors, pageErrors,
-  }), [ws, app, page, values, setValue, hidden, disabled, setHidden, setDisabled, refreshRegion, submit, submitting, errors, pageErrors])
+    ...actions, page, values, hidden, disabled, submitting, errors, pageErrors,
+    registerPreSubmit: (fn) => { validators.current.add(fn); return () => { validators.current.delete(fn) } },
+  }), [actions, page, values, hidden, disabled, submitting, errors, pageErrors])
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
+}
+
+function PageBody({ showTitle }: { showTitle: boolean }) {
+  const { page, pageErrors } = usePage()
+  const ids = new Set(page.regions.map((r) => r.static_id))
+  const roots = page.regions.filter((r) => !r.parent_static_id || !ids.has(r.parent_static_id))
+  return (
+    <>
+      {showTitle && <Title order={1} mb="md">{page.title}</Title>}
+      {pageErrors.length > 0 && (
+        <Alert color="red" mb="md">
+          {pageErrors.map((m, i) => <div key={i}>{m}</div>)}
+        </Alert>
+      )}
+      <Grid>
+        {roots.map((r) => (
+          <Grid.Col key={r.static_id} span={{ base: 12, md: r.col_span || 12 }}>
+            <RegionHost region={r} />
+          </Grid.Col>
+        ))}
+      </Grid>
+      <Buttons />
+    </>
+  )
+}
+
+/** A loaded page with its own PageStore: the route page, or a page shown in a modal (`modal` set). */
+export function PageHost({ ws, app, page, modal, showTitle = true }: {
+  ws: string; app: string; page: ClientPage; modal?: ModalCtl; showTitle?: boolean
+}) {
+  return (
+    <PageStoreProvider ws={ws} app={app} page={page} modal={modal}>
+      <PageBody showTitle={showTitle} />
+    </PageStoreProvider>
+  )
 }
 
 /** Route element for /w/:ws/app/:app/page/:page; the query string carries item params. */
@@ -98,18 +171,5 @@ export function PageView() {
   if (isPending) return <Loader m="md" />
   if (error) return <Alert color="red" title="Could not load page">{error.message}</Alert>
 
-  const ids = new Set(data.regions.map((r) => r.static_id))
-  const roots = data.regions.filter((r) => !r.parent_static_id || !ids.has(r.parent_static_id))
-  return (
-    <PageStoreProvider key={`${ws}/${app}/${page}/${q}/${dataUpdatedAt}`} ws={ws} app={app} page={data}>
-      <Title order={1} mb="md">{data.title}</Title>
-      <Grid>
-        {roots.map((r) => (
-          <Grid.Col key={r.static_id} span={{ base: 12, md: r.col_span || 12 }}>
-            <RegionHost region={r} />
-          </Grid.Col>
-        ))}
-      </Grid>
-    </PageStoreProvider>
-  )
+  return <PageHost key={`${ws}/${app}/${page}/${q}/${dataUpdatedAt}`} ws={ws} app={app} page={data} />
 }

@@ -11,7 +11,7 @@ import { targetHref } from '../shell/Nav'
  * html_expr is raw HTML only when escape === false; otherwise it is shown as text.
  */
 export function CellRenderer({ col, row }: { col: ColumnInfo; row: Record<string, unknown> }) {
-  const { ws, app, values } = usePage()
+  const { ws, app, values, openTarget } = usePage()
   const v = row[col.name]
   const text = formatValue(v, col.format ?? '')
 
@@ -23,10 +23,16 @@ export function CellRenderer({ col, row }: { col: ColumnInfo; row: Record<string
     const items = Object.fromEntries(Object.entries(col.link.items ?? {}).map(([k, t]) => [k, substitute(t, values, row, false)]))
     const href = targetHref(ws, app, { ...col.link, items })
     if (href !== undefined) {
-      // Modal targets open as modals in Task 15; plain navigation for now.
-      return col.link.url !== undefined
-        ? <Anchor href={href} size="sm">{text}</Anchor>
-        : <Anchor component={Link} to={href} size="sm">{text}</Anchor>
+      // Plain clicks go through openTarget so modal pages open as modals; the href keeps open-in-new-tab working.
+      if (col.link.url !== undefined) return <Anchor href={href} size="sm">{text}</Anchor>
+      const nav = { ...col.link, items }
+      return (
+        <Anchor component={Link} to={href} size="sm" onClick={(e: React.MouseEvent) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          e.preventDefault()
+          void openTarget(nav)
+        }}>{text}</Anchor>
+      )
     }
   }
   if (col.format === 'image') {
