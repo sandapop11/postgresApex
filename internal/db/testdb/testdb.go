@@ -59,14 +59,23 @@ func New(t *testing.T) *DB {
 	d.GatewayDSN = withDB(t, baseDSN, name, "apx_gateway", GatewayPassword)
 
 	t.Cleanup(func() {
+		ctx := context.Background()
+		var roles []string
 		if d.Admin != nil {
+			if rows, err := d.Admin.Query(ctx, "select schema_name from apx.workspace"); err == nil {
+				roles, _ = pgx.CollectRows(rows, pgx.RowTo[string])
+			}
 			d.Admin.Close()
 		}
 		if d.Gateway != nil {
 			d.Gateway.Close()
 		}
-		_, _ = maint.Exec(context.Background(), "drop database if exists "+pgx.Identifier{name}.Sanitize()+" with (force)")
-		maint.Close(context.Background())
+		_, _ = maint.Exec(ctx, "drop database if exists "+pgx.Identifier{name}.Sanitize()+" with (force)")
+		// Workspace roles are cluster-global; drop the ones this test created.
+		for _, r := range roles {
+			_, _ = maint.Exec(ctx, "drop role if exists "+pgx.Identifier{r}.Sanitize())
+		}
+		maint.Close(ctx)
 	})
 
 	if _, err := maint.Exec(ctx, "select pg_advisory_lock($1)", lockKey); err != nil {
@@ -106,6 +115,12 @@ func redact(dsn string) string {
 		return "<unparseable>"
 	}
 	return u.Redacted()
+}
+
+// WorkspaceName returns a unique valid workspace name ("t" + 8 hex chars);
+// workspace roles are cluster-global, so tests must not share names.
+func WorkspaceName() string {
+	return "t" + randHex(4)
 }
 
 func randHex(n int) string {
