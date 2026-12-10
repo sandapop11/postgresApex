@@ -77,3 +77,70 @@ func TestRegionDataRoute(t *testing.T) {
 		t.Errorf("unknown region: status %d", res.StatusCode)
 	}
 }
+
+func TestSubmitRoutes(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw")
+	e.exec("set role " + ws.Schema + "; create table " + ws.Schema + `.o (id serial primary key, name text not null,
+		weight numeric, secret numeric, note text, status text);
+		create table ` + ws.Schema + `.city (id int, state_id int, name text);
+		insert into ` + ws.Schema + `.city values (1, 1, 'Kathmandu'), (2, 2, 'Pokhara');
+		create function ` + ws.Schema + `.fail_if_heavy(w numeric) returns void language sql as 'select null';
+		reset role`)
+	if _, err := yamlio.ImportDir(context.Background(), e.tdb.Admin, ws.Name, "../runtime/testdata/app"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.login(ws.Name, "alice", "pw")
+	base := "/api/w/" + ws.Name + "/app/100/page/5/"
+
+	var res struct {
+		OK     bool              `json:"ok"`
+		Items  map[string]string `json:"items"`
+		Errors []struct {
+			Item string `json:"item"`
+		} `json:"errors"`
+		Rows []struct {
+			Display string `json:"display"`
+		} `json:"rows"`
+	}
+	post := func(path, body string, want int) {
+		t.Helper()
+		r := e.do("POST", base+path, body, c, false)
+		if r.StatusCode != want {
+			t.Fatalf("%s: status %d want %d", path, r.StatusCode, want)
+		}
+		res = struct {
+			OK     bool              `json:"ok"`
+			Items  map[string]string `json:"items"`
+			Errors []struct {
+				Item string `json:"item"`
+			} `json:"errors"`
+			Rows []struct {
+				Display string `json:"display"`
+			} `json:"rows"`
+		}{}
+		_ = json.NewDecoder(r.Body).Decode(&res)
+	}
+
+	post("submit", `{"button":"CREATE","items":{"P5_NAME":"Ring"}}`, 200)
+	if !res.OK || res.Items["P5_ID"] == "" {
+		t.Fatalf("create %+v", res)
+	}
+	post("submit", `{"button":"CREATE","items":{"P5_NAME":""}}`, 200)
+	if res.OK || len(res.Errors) == 0 || res.Errors[0].Item != "P5_NAME" {
+		t.Fatalf("required %+v", res)
+	}
+	post("submit", `{"button":"NOPE"}`, 400)
+	post("process/ping", `{"items":{"P5_NAME":"Ann"}}`, 200)
+	if res.Items["P5_STATUS"] != "pong Ann" {
+		t.Fatalf("ajax %+v", res)
+	}
+	post("process/nope", `{}`, 404)
+	post("lov/P5_CITY", `{"items":{"P5_STATE":"2"}}`, 200)
+	if len(res.Rows) != 1 || res.Rows[0].Display != "Pokhara" {
+		t.Fatalf("lov %+v", res)
+	}
+	if r := e.do("POST", base+"submit", `{}`, c, true); r.StatusCode != 403 {
+		t.Fatalf("submit without CSRF header: %d", r.StatusCode)
+	}
+}

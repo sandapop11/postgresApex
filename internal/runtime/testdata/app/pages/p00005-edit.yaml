@@ -1,0 +1,35 @@
+no: 5
+alias: edit
+title: Edit order
+mode: modal
+regions:
+  - static_id: form
+    type: form
+    title: Order
+    settings: {table: o, pk_column: id}
+items:
+  - {name: P5_ID, type: hidden, region_static_id: form, source_type: column, source: id}
+  - {name: P5_NAME, type: text, label: Name, required: true, region_static_id: form, source_type: column, source: name}
+  - {name: P5_WEIGHT, type: number, label: Weight, region_static_id: form, source_type: column, source: weight}
+  - {name: P5_SECRET, type: number, label: Secret, region_static_id: form, source_type: column, source: secret, auth_key: Admin}
+  - {name: P5_NOTE, type: text, label: Note, region_static_id: form, source_type: column, source: note, condition: {type: item_equals, value: "P5_STATE=99"}}
+  - {name: P5_STATUS, type: display_only, label: Status, region_static_id: form, source_type: column, source: status}
+  - {name: P5_STATE, type: select, label: State, lov_name: states}
+  - {name: P5_CITY, type: select, label: City, lov_name: cities, settings: {parent_items: [P5_STATE]}}
+  - {name: P5_CODE, type: text, label: Code}
+buttons:
+  - {static_id: CREATE, label: Create, action: submit, target: {page: 4}}
+  - {static_id: SAVE, label: Save, action: submit}
+  - {static_id: DELETE, label: Delete, action: submit}
+  - {static_id: NUKE, label: Nuke, action: submit, auth_key: Admin}
+validations:
+  - {static_id: code_fmt, item_name: P5_CODE, type: regex, expression: "^[A-Z]{2}$", message: Code must be two capital letters}
+  - {static_id: weight_pos, item_name: P5_WEIGHT, type: sql_error, expression: "select case when :P5_WEIGHT::numeric < 0 then 'Weight must not be negative' end"}
+  - {static_id: name_unique, item_name: P5_NAME, type: sql_not_exists, expression: "select 1 from o where name = :P5_NAME and id is distinct from :P5_ID::int", message: Name already used}
+processes:
+  - {static_id: fetch, point: load, type: form_fetch, settings: {table: o, pk_column: id, pk_item: P5_ID}}
+  - {static_id: dml, point: submit, type: form_dml, settings: {table: o, pk_column: id, pk_item: P5_ID, create_button: CREATE, save_button: SAVE, delete_button: DELETE}, success_message: Order saved}
+  - {static_id: check, point: submit, type: sql, settings: {sql: "select fail_if_heavy(:P5_WEIGHT::numeric)"}}
+  - {static_id: status, point: submit, type: sql, settings: {sql: "select 'ok' as p5_status", items_to_return: [P5_STATUS]}}
+  - {static_id: close, point: submit, type: close_dialog, condition: {type: button, value: SAVE}}
+  - {static_id: ping, point: ajax, type: sql, settings: {sql: "select 'pong ' || :P5_NAME as p5_status", items_to_return: P5_STATUS}}

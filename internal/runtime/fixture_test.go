@@ -35,7 +35,14 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t, tdb: tdb, ws: ws, svc: auth.NewService(tdb.Gateway)}
 	f.asWorkspace(`
 		create table t (id int primary key, name text not null, secret numeric(10,2), d date);
-		insert into t values (1, 'Alpha', 10.50, '2024-04-13'), (2, 'Beta', 20, null), (3, 'Gamma', null, null);`)
+		insert into t values (1, 'Alpha', 10.50, '2024-04-13'), (2, 'Beta', 20, null), (3, 'Gamma', null, null);
+		create table o (id serial primary key, name text not null, weight numeric, secret numeric, note text, status text);
+		create table state (id int primary key, name text);
+		create table city (id int primary key, state_id int, name text);
+		insert into state values (1, 'Bagmati'), (2, 'Gandaki');
+		insert into city values (1, 1, 'Kathmandu'), (2, 1, 'Lalitpur'), (3, 1, 'Bhaktapur'), (4, 2, 'Pokhara');
+		create function fail_if_heavy(w numeric) returns void language plpgsql as $$
+		begin if w > 100 then raise exception 'Gold weight exceeds issued'; end if; end $$;`)
 	if _, err := yamlio.ImportDir(ctx, tdb.Admin, ws.Name, "testdata/app"); err != nil {
 		t.Fatal(err)
 	}

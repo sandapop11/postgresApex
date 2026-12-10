@@ -41,6 +41,9 @@ func (s *server) routes() {
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/nav", s.withSession(s.handleNav))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/page/{page}", s.withSession(s.handlePage))
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/region/{region}/data", s.withSession(s.handleRegionData))
+	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/submit", s.withSession(s.handleSubmit))
+	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/process/{process}", s.withSession(s.handleProcess))
+	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/lov/{item}", s.withSession(s.handleLOV))
 }
 
 // csrf requires X-APX-Request: 1 on every state-changing request. Browsers

@@ -290,35 +290,57 @@ func (p *pageCtx) formFetch(ctx context.Context, tx pgx.Tx, pr meta.Process) err
 	return rows.Err()
 }
 
-// runSQLProcess runs a sql process; items_to_return (comma-separated item
-// names) receive the columns of the first row, in order.
+// names reads a settings value that is a list of names or a
+// comma-separated string, upper-cased.
+func names(v any) []string {
+	var raw []string
+	switch v := v.(type) {
+	case string:
+		raw = strings.Split(v, ",")
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok {
+				raw = append(raw, s)
+			}
+		}
+	}
+	var out []string
+	for _, n := range raw {
+		if n = strings.ToUpper(strings.TrimSpace(n)); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// runSQLProcess runs a sql process. Items listed in items_to_return
+// receive the first row's column of the same (upper-cased) name.
 func (p *pageCtx) runSQLProcess(ctx context.Context, tx pgx.Tx, pr meta.Process) error {
-	src := setting(pr.Settings, "sql")
-	rows, err := p.query(ctx, tx, src)
+	rows, err := p.query(ctx, tx, setting(pr.Settings, "sql"))
 	if err != nil {
 		return fmt.Errorf("process %s: %w", pr.StaticID, err)
 	}
 	defer rows.Close()
-	var ret []string
-	for _, n := range strings.Split(setting(pr.Settings, "items_to_return"), ",") {
-		if n = strings.ToUpper(strings.TrimSpace(n)); n != "" {
-			ret = append(ret, n)
-		}
+	ret := map[string]bool{}
+	for _, n := range names(pr.Settings["items_to_return"]) {
+		ret[n] = p.items[n] != nil
 	}
 	if rows.Next() {
 		raw := rows.RawValues()
-		for i, n := range ret {
-			if i >= len(raw) || p.items[n] == nil {
-				continue
-			}
-			p.vals[n] = ""
-			if raw[i] != nil {
-				p.vals[n] = string(raw[i])
+		for i, fd := range rows.FieldDescriptions() {
+			if n := strings.ToUpper(fd.Name); ret[n] {
+				p.vals[n] = ""
+				if raw[i] != nil {
+					p.vals[n] = string(raw[i])
+				}
 			}
 		}
 	}
 	rows.Close()
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("process %s: %w", pr.StaticID, err)
+	}
+	return nil
 }
 
 // regionVisibility evaluates auth and conditions for every region; a
@@ -351,13 +373,48 @@ func (p *pageCtx) regionVisibility(ctx context.Context, tx pgx.Tx) (map[string]b
 	return vis, nil
 }
 
-func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error) {
-	perms := p.s.Permissions
-	vis, err := p.regionVisibility(ctx, tx)
+// visibility is which regions, items and buttons the user sees, given the
+// current item values: permission, condition, and a visible region.
+type visibility struct {
+	regions, items, buttons map[string]bool
+}
+
+func (p *pageCtx) visibility(ctx context.Context, tx pgx.Tx) (*visibility, error) {
+	regions, err := p.regionVisibility(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	inVisibleRegion := func(id string) bool { return id == "" || vis[id] }
+	v := &visibility{regions: regions, items: map[string]bool{}, buttons: map[string]bool{}}
+	inRegion := func(id string) bool { return id == "" || regions[id] }
+	for _, it := range p.page.Items {
+		if p.items[it.Name] == nil || !inRegion(it.RegionStaticID) {
+			continue
+		}
+		ok, err := p.condOK(ctx, tx, it.Condition, "")
+		if err != nil {
+			return nil, fmt.Errorf("item %s: %w", it.Name, err)
+		}
+		v.items[it.Name] = ok
+	}
+	for _, b := range p.page.Buttons {
+		if !auth.Allowed(p.s.Permissions, b.AuthKey) || !inRegion(b.RegionStaticID) {
+			continue
+		}
+		ok, err := p.condOK(ctx, tx, b.Condition, "")
+		if err != nil {
+			return nil, fmt.Errorf("button %s: %w", b.StaticID, err)
+		}
+		v.buttons[b.StaticID] = ok
+	}
+	return v, nil
+}
+
+func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error) {
+	perms := p.s.Permissions
+	vis, err := p.visibility(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 
 	cp := &ClientPage{AppID: p.app.ID, PageNo: p.page.No, Title: p.page.Title, Mode: p.page.Mode,
 		Breadcrumb: p.breadcrumb(), Regions: []ClientRegion{}, Items: []ClientItem{},
@@ -365,7 +422,7 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 		JS: p.page.JS, CSS: p.page.CSS}
 
 	for _, r := range p.page.Regions {
-		if !vis[r.StaticID] {
+		if !vis.regions[r.StaticID] {
 			continue
 		}
 		cr := ClientRegion{StaticID: r.StaticID, Seq: r.Seq, Type: r.Type, Title: r.Title,
@@ -380,14 +437,7 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 	}
 
 	for _, it := range p.page.Items {
-		if p.items[it.Name] == nil || !inVisibleRegion(it.RegionStaticID) {
-			continue
-		}
-		ok, err := p.condOK(ctx, tx, it.Condition, "")
-		if err != nil {
-			return nil, fmt.Errorf("item %s: %w", it.Name, err)
-		}
-		if !ok {
+		if !vis.items[it.Name] {
 			continue
 		}
 		ci := ClientItem{Name: it.Name, Seq: it.Seq, RegionStaticID: it.RegionStaticID, Type: it.Type,
@@ -401,14 +451,7 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 	}
 
 	for _, b := range p.page.Buttons {
-		if !auth.Allowed(perms, b.AuthKey) || !inVisibleRegion(b.RegionStaticID) {
-			continue
-		}
-		ok, err := p.condOK(ctx, tx, b.Condition, "")
-		if err != nil {
-			return nil, fmt.Errorf("button %s: %w", b.StaticID, err)
-		}
-		if ok {
+		if vis.buttons[b.StaticID] {
 			cp.Buttons = append(cp.Buttons, ClientButton{StaticID: b.StaticID, Seq: b.Seq,
 				RegionStaticID: b.RegionStaticID, Label: b.Label, Action: b.Action, Target: b.Target, Hot: b.Hot})
 		}

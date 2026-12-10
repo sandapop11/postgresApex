@@ -8,3 +8,9 @@ lovs:
     static_values:
       - {display: "22K", return: "22"}
       - {display: "24K", return: "24"}
+  states:
+    type: sql
+    sql: select name, id from state order by name
+  cities:
+    type: sql
+    sql: select name, id from city where state_id = :P5_STATE order by name
