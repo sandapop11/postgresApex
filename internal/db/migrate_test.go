@@ -12,6 +12,22 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+// Several processes (test packages, two `apx migrate` runs) may migrate at
+// once; roles are cluster-global, so bootstrap must tolerate the race.
+func TestMigrateConcurrent(t *testing.T) {
+	ctx := context.Background()
+	tdb := testdb.New(t)
+	errs := make(chan error, 8)
+	for range 8 {
+		go func() { errs <- db.Migrate(ctx, tdb.AdminDSN, testdb.GatewayPassword) }()
+	}
+	for range 8 {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent migrate: %v", err)
+		}
+	}
+}
+
 func TestMigrateIdempotent(t *testing.T) {
 	ctx := context.Background()
 	tdb := testdb.New(t)

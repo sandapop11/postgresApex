@@ -4,13 +4,19 @@ package db
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// migrateLockKey is the advisory lock (per database) held while migrating.
+const migrateLockKey = 7_100_101
 
 // Migrations holds the framework schema migrations, applied in file-name order.
 //
@@ -27,6 +33,12 @@ func Migrate(ctx context.Context, adminDSN, gatewayPassword string) error {
 		return fmt.Errorf("connect admin: %w", err)
 	}
 	defer conn.Close(ctx)
+
+	// Serialise migrations against the same database.
+	if _, err := conn.Exec(ctx, "select pg_advisory_lock($1)", migrateLockKey); err != nil {
+		return err
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), "select pg_advisory_unlock($1)", migrateLockKey)
 
 	if err := bootstrap(ctx, conn, gatewayPassword); err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
@@ -90,11 +102,29 @@ func bootstrap(ctx context.Context, conn *pgx.Conn, gatewayPassword string) erro
 		"alter table apx.schema_migrations owner to apx_owner",
 	}
 	for _, s := range stmts {
-		if _, err := conn.Exec(ctx, s); err != nil {
+		if err := execRetry(ctx, conn, s); err != nil {
 			return fmt.Errorf("%s: %w", firstLine(s), err)
 		}
 	}
 	return nil
+}
+
+// execRetry retries statements that touch cluster-global catalogs (roles,
+// database ACLs), which other databases' migrations may update concurrently
+// ("tuple concurrently updated", XX000).
+func execRetry(ctx context.Context, conn *pgx.Conn, sql string) error {
+	var err error
+	for attempt := 0; attempt < 10; attempt++ {
+		if _, err = conn.Exec(ctx, sql); err == nil {
+			return nil
+		}
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "XX000" {
+			return err
+		}
+		time.Sleep(time.Duration(attempt+1) * 20 * time.Millisecond)
+	}
+	return err
 }
 
 // ignoreDuplicate wraps a role statement so concurrent or repeated runs succeed.
