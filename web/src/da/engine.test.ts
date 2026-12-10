@@ -121,3 +121,39 @@ it('set_value with source js and a js condition', async () => {
   await store.events.emit({ type: 'click', name: 'SUM' })
   expect(store.vals.P4_C).toBe('5')
 })
+
+const failing = () => new Response(JSON.stringify({ ok: false, items: {}, page_errors: ['Nope'], messages: ['Heads up'] }), {
+  status: 200, headers: { 'Content-Type': 'application/json' },
+})
+
+it('server_process with ok:false shows errors and stops the remaining actions', async () => {
+  fetchMock.mockResolvedValue(failing())
+  const store = fakeStore({ P4_A: '1' })
+  bindDynamicActions(pageOf([{
+    static_id: 'da5', seq: 1, event: 'click', selector: { type: 'button', name: 'GO' },
+    actions: [
+      { seq: 1, branch: 'true', action: 'server_process', settings: { process: 'calc', items_to_submit: ['P4_A'] } },
+      { seq: 2, branch: 'true', action: 'submit', settings: { button: 'SAVE' } },
+    ],
+  }]), store)
+  expect(await store.events.emit({ type: 'click', name: 'GO' })).toBe(false)
+  expect(store.setPageErrors).toHaveBeenCalledWith(['Nope'])
+  expect(store.submit).not.toHaveBeenCalled()
+})
+
+it('set_value from a failing process surfaces the errors, sets nothing and stops', async () => {
+  fetchMock.mockResolvedValue(failing())
+  const store = fakeStore({ P4_A: '1' })
+  bindDynamicActions(pageOf([{
+    static_id: 'da6', seq: 1, event: 'click', selector: { type: 'button', name: 'GO' },
+    actions: [
+      { seq: 1, branch: 'true', action: 'set_value', settings: { items: ['P4_C'], source: 'process', process: 'calc', items_to_submit: ['P4_A'] } },
+      { seq: 2, branch: 'true', action: 'notify', settings: { message: 'done' } },
+    ],
+  }]), store)
+  expect(await store.events.emit({ type: 'click', name: 'GO' })).toBe(false)
+  expect(store.setPageErrors).toHaveBeenCalledWith(['Nope'])
+  expect(store.notify).toHaveBeenCalledWith('Heads up')
+  expect(store.notify).not.toHaveBeenCalledWith('done', undefined)
+  expect(store.vals.P4_C).toBeUndefined()
+})

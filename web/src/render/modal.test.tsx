@@ -39,6 +39,7 @@ let submitResult: { status: number; body: unknown }
 beforeEach(() => {
   submitResult = { status: 200, body: { ok: true, items: {}, close_dialog: true } }
   fetchMock.mockImplementation(async (url: string) => {
+    if (url.includes('/views')) return json([])
     if (url.endsWith('/page/4/submit')) return json(submitResult.body, submitResult.status)
     if (url.endsWith('/region/orders/data')) return json(data)
     if (url.includes('/page/4')) return json(modal)
@@ -111,4 +112,40 @@ it('a button targeting a normal page navigates', async () => {
   await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/w/demo/app/1/page/5'))
   await screen.findByRole('heading', { name: 'Home' })
   expect(pageFetches(5)).toBe(1) // the mode check seeds the page cache
+})
+
+it('closing a modal with the X does not fire dialog_closed on the opener', async () => {
+  renderApp()
+  await screen.findByText('Order list')
+  await waitFor(() => expect(ordersFetches()).toBe(1))
+  fireEvent.click(screen.getByRole('button', { name: 'New order' }))
+  await screen.findByText('Edit order')
+  fireEvent.click(document.querySelector('.mantine-Modal-close') as Element)
+  await waitFor(() => expect(screen.queryByText('Edit order')).toBeNull())
+  await new Promise((r) => setTimeout(r, 50))
+  expect(ordersFetches()).toBe(1)
+})
+
+it('a grid link column to a modal page fires dialog_closed for the grid region', async () => {
+  const saved = { regions: opener.regions, dynamic_actions: opener.dynamic_actions, buttons: opener.buttons }
+  opener.regions = [{ static_id: 'orders', seq: 1, type: 'grid', title: 'Order grid', col_span: 12, settings: {} }]
+  opener.buttons = []
+  opener.dynamic_actions = [{
+    static_id: 'closed', seq: 1, event: 'dialog_closed', selector: { type: 'region', name: 'orders' },
+    actions: [{ seq: 1, branch: 'true', action: 'refresh', settings: { regions: ['orders'] } }],
+  }]
+  const savedData = data.columns
+  data.columns = [{ name: 'id', heading: 'Id', escape: true, link: { page: 4, items: { P4_ID: '#ID#' } } }]
+  try {
+    renderApp()
+    fireEvent.click(await screen.findByRole('link', { name: '1' }))
+    await screen.findByText('Edit order')
+    await waitFor(() => expect(ordersFetches()).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByText('Edit order')).toBeNull())
+    await waitFor(() => expect(ordersFetches()).toBe(2))
+  } finally {
+    Object.assign(opener, saved)
+    data.columns = savedData
+  }
 })

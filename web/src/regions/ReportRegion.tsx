@@ -20,7 +20,7 @@ export function ReportRegion({ region, children }: RegionProps) {
           <Table.Thead><Table.Tr>{cols.map((c) => <Table.Th key={c.name}>{c.heading}</Table.Th>)}</Table.Tr></Table.Thead>
           <Table.Tbody>
             {data?.rows.map((r, i) => (
-              <Table.Tr key={i}>{cols.map((c) => <Table.Td key={c.name}><CellRenderer col={c} row={r} /></Table.Td>)}</Table.Tr>
+              <Table.Tr key={i}>{cols.map((c) => <Table.Td key={c.name}><CellRenderer col={c} row={r} region={region.static_id} /></Table.Td>)}</Table.Tr>
             ))}
           </Table.Tbody>
         </Table>

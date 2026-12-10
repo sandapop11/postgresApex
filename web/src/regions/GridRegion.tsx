@@ -66,7 +66,7 @@ export function GridRegion({ region, children }: RegionProps) {
     return shown.map((c) => h.display({
       id: c.name,
       header: c.heading,
-      cell: (ctx) => <CellRenderer col={c} row={ctx.row.original} />,
+      cell: (ctx) => <CellRenderer col={c} row={ctx.row.original} region={region.static_id} />,
     }))
   }, [shown])
   const table = useReactTable<Row>({

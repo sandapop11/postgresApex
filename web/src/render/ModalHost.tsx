@@ -19,17 +19,19 @@ export function ModalHost({ children }: { children: ReactNode }) {
   const ref = useRef<Entry[]>([])
   const nextId = useRef(1)
 
-  /** Drops entries at index >= len (top first), telling each opener its dialog closed. */
+  /**
+   * Drops entries at index >= len. dialog_closed fires on the opener only when `items` is given
+   * (close_dialog); cancelling (X, Escape, Back) just closes.
+   */
   const shrinkTo = useCallback((len: number, items?: Record<string, string>) => {
     const removed = ref.current.slice(len)
     if (removed.length === 0) return
     ref.current = ref.current.slice(0, len)
     setStack(ref.current)
-    removed.reverse().forEach((e, i) => {
-      const got = i === 0 ? items ?? {} : {}
-      if (Object.keys(got).length > 0) e.opener.applyItems(got)
-      void e.opener.events.emit({ type: 'dialog_closed', region: e.opener.region, items: got })
-    })
+    if (items === undefined) return
+    const e = removed[0]
+    if (Object.keys(items).length > 0) e.opener.applyItems(items)
+    void e.opener.events.emit({ type: 'dialog_closed', region: e.opener.region, items })
   }, [])
 
   const api = useMemo<ModalHostApi>(() => ({
@@ -47,7 +49,7 @@ export function ModalHost({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('popstate', onPop)
   }, [shrinkTo])
 
-  const close = useCallback((id: number, items: Record<string, string>) => {
+  const close = useCallback((id: number, items?: Record<string, string>) => {
     const idx = ref.current.findIndex((e) => e.id === id)
     if (idx < 0) return
     const n = ref.current.length - idx
@@ -60,7 +62,7 @@ export function ModalHost({ children }: { children: ReactNode }) {
     <ModalHostCtx.Provider value={api}>
       {children}
       {stack.map((e) => (
-        <Modal key={e.id} opened onClose={() => close(e.id, {})} title={e.page.title} size="lg"
+        <Modal key={e.id} opened onClose={() => close(e.id)} title={e.page.title} size="lg"
           closeOnClickOutside={false} transitionProps={{ duration: 0 }}>
           <PageHost ws={e.ws} app={e.app} page={e.page} modal={{ close: (items) => close(e.id, items) }} showTitle={false} />
         </Modal>

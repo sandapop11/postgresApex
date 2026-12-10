@@ -63,6 +63,10 @@ async function runAction(a: DAAction, store: PageActions, depth: number): Promis
       const source = str(s.source) || 'static'
       if (source === 'process') {
         const res = await runProcess(store.ws, store.app, store.pageNo, str(s.process), pick(store.getValues(), list(s.items_to_submit)))
+        res.messages?.forEach((m) => store.notify(m))
+        store.setErrors(res.errors ?? [])
+        store.setPageErrors(res.page_errors ?? [])
+        if (!res.ok) return false
         for (const t of targets) {
           const v = res.items?.[t]
           if (v !== undefined) store.setValue(t, v, depth + 1)
@@ -78,6 +82,7 @@ async function runAction(a: DAAction, store: PageActions, depth: number): Promis
     case 'server_process': {
       const res = await runProcess(store.ws, store.app, store.pageNo, str(s.process), pick(store.getValues(), list(s.items_to_submit)))
       await applyResult(store, res)
+      if (!res.ok) return false
       break
     }
     case 'open_modal': await store.openTarget(resolveNav(s.target as Nav | undefined, store.getValues())); break

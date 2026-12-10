@@ -10,7 +10,7 @@ import { targetHref } from '../shell/Nav'
  * One table cell. Priority: html_expr, link, image, badge, plain text.
  * html_expr is raw HTML only when escape === false; otherwise it is shown as text.
  */
-export function CellRenderer({ col, row }: { col: ColumnInfo; row: Record<string, unknown> }) {
+export function CellRenderer({ col, row, region }: { col: ColumnInfo; row: Record<string, unknown>; region?: string }) {
   const { ws, app, values, openTarget } = usePage()
   const v = row[col.name]
   const text = formatValue(v, col.format ?? '')
@@ -30,7 +30,7 @@ export function CellRenderer({ col, row }: { col: ColumnInfo; row: Record<string
         <Anchor component={Link} to={href} size="sm" onClick={(e: React.MouseEvent) => {
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
           e.preventDefault()
-          void openTarget(nav)
+          void openTarget(nav, { region })
         }}>{text}</Anchor>
       )
     }
