@@ -1,6 +1,6 @@
-// Package runtime executes app metadata: workspace transactions, page
-// rendering, region data, submits, LOVs.
-package runtime
+// Package wstx runs SQL inside a workspace transaction: as the workspace
+// role, with session context exposed to apx_api.v().
+package wstx
 
 import (
 	"context"

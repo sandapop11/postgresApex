@@ -4,20 +4,26 @@
 //	apx workspace create <name>
 //	apx import <workspace> <dir>
 //	apx export <workspace> <appID> <dir>
+//	apx user add <workspace> <username> [group ...]   (password read from stdin)
+//	apx group grant <workspace> <group> <PERMISSION_KEY ...>
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
+	"apx/internal/auth"
 	"apx/internal/config"
 	"apx/internal/db"
 	"apx/internal/workspace"
 	"apx/internal/yamlio"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,7 +31,9 @@ const usage = `usage:
   apx migrate
   apx workspace create <name>
   apx import <workspace> <dir>
-  apx export <workspace> <appID> <dir>`
+  apx export <workspace> <appID> <dir>
+  apx user add <workspace> <username> [group ...]   (password from stdin)
+  apx group grant <workspace> <group> <PERMISSION_KEY ...>`
 
 func main() {
 	if err := run(context.Background(), config.Load(), os.Args[1:]); err != nil {
@@ -82,6 +90,30 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
 			return yamlio.ExportDir(ctx, admin, args[1], appID, args[3])
 		})
+
+	case "user":
+		if len(args) < 4 || args[1] != "add" {
+			return errUsage
+		}
+		pw, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && pw == "" {
+			return errors.New("password must be given on stdin")
+		}
+		pw = strings.TrimRight(pw, "\r\n")
+		if pw == "" {
+			return errors.New("empty password")
+		}
+		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
+			return addUser(ctx, admin, args[2], args[3], pw, args[4:])
+		})
+
+	case "group":
+		if len(args) < 5 || args[1] != "grant" {
+			return errUsage
+		}
+		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
+			return grant(ctx, admin, args[2], args[3], args[4:])
+		})
 	}
 	return errUsage
 }
@@ -101,4 +133,64 @@ func withAdmin(ctx context.Context, cfg config.Config, fn func(*pgxpool.Pool) er
 	}
 	defer pool.Close()
 	return fn(pool)
+}
+
+func addUser(ctx context.Context, admin *pgxpool.Pool, ws, username, password string, groups []string) error {
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error {
+		var uid int64
+		err := tx.QueryRow(ctx, `
+			insert into apx.app_user(workspace_id, username, password_hash)
+			select id, $2, $3 from apx.workspace where name = $1
+			returning id`, ws, username, hash).Scan(&uid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("workspace %q does not exist", ws)
+		}
+		if err != nil {
+			return err
+		}
+		for _, g := range groups {
+			gid, err := ensureGroup(ctx, tx, ws, g)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "insert into apx.group_member(group_id, user_id) values ($1, $2)", gid, uid); err != nil {
+				return err
+			}
+		}
+		fmt.Printf("user %s added to %s\n", username, ws)
+		return nil
+	})
+}
+
+func grant(ctx context.Context, admin *pgxpool.Pool, ws, group string, keys []string) error {
+	return pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error {
+		gid, err := ensureGroup(ctx, tx, ws, group)
+		if err != nil {
+			return err
+		}
+		for _, k := range keys {
+			if _, err := tx.Exec(ctx, `insert into apx.group_permission(group_id, permission_key) values ($1, $2)
+				on conflict do nothing`, gid, k); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func ensureGroup(ctx context.Context, tx pgx.Tx, ws, group string) (int64, error) {
+	var gid int64
+	err := tx.QueryRow(ctx, `
+		insert into apx.user_group(workspace_id, name)
+		select id, $2 from apx.workspace where name = $1
+		on conflict (workspace_id, name) do update set name = excluded.name
+		returning id`, ws, group).Scan(&gid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("workspace %q does not exist", ws)
+	}
+	return gid, err
 }

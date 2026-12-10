@@ -1,4 +1,4 @@
-package runtime_test
+package wstx_test
 
 import (
 	"context"
@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"apx/internal/db/testdb"
-	"apx/internal/runtime"
 	"apx/internal/workspace"
+	"apx/internal/wstx"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -40,13 +40,13 @@ func TestWorkspaceIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := runtime.InTx(ctx, tdb.Gateway, runtime.ReqCtx{Schema: b.Schema}, func(tx pgx.Tx) error {
+	err := wstx.InTx(ctx, tdb.Gateway, wstx.ReqCtx{Schema: b.Schema}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "select * from "+a.Schema+".secret")
 		return err
 	})
 	wantCode(t, err, "42501")
 
-	err = runtime.InTx(ctx, tdb.Gateway, runtime.ReqCtx{Schema: b.Schema}, func(tx pgx.Tx) error {
+	err = wstx.InTx(ctx, tdb.Gateway, wstx.ReqCtx{Schema: b.Schema}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "select count(*) from apx.app_user")
 		return err
 	})
@@ -59,8 +59,8 @@ func TestInTxSettings(t *testing.T) {
 	ws := newWS(t, tdb)
 
 	var appUser, item, cur string
-	err := runtime.InTx(ctx, tdb.Gateway,
-		runtime.ReqCtx{Schema: ws.Schema, User: "alice", Items: map[string]string{"P1_X": "5"}},
+	err := wstx.InTx(ctx, tdb.Gateway,
+		wstx.ReqCtx{Schema: ws.Schema, User: "alice", Items: map[string]string{"P1_X": "5"}},
 		func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, "select apx_api.v('app_user'), apx_api.v('p1_x'), current_user").Scan(&appUser, &item, &cur)
 		})
@@ -93,12 +93,12 @@ func TestNoLeakAfterTx(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rc := runtime.ReqCtx{Schema: ws.Schema, User: "alice", Items: map[string]string{"P1_X": "1"}}
-	if err := runtime.InTx(ctx, pool, rc, func(tx pgx.Tx) error { return nil }); err != nil {
+	rc := wstx.ReqCtx{Schema: ws.Schema, User: "alice", Items: map[string]string{"P1_X": "1"}}
+	if err := wstx.InTx(ctx, pool, rc, func(tx pgx.Tx) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	boom := errors.New("boom")
-	if err := runtime.InTx(ctx, pool, rc, func(tx pgx.Tx) error { return boom }); !errors.Is(err, boom) {
+	if err := wstx.InTx(ctx, pool, rc, func(tx pgx.Tx) error { return boom }); !errors.Is(err, boom) {
 		t.Fatalf("want boom, got %v", err)
 	}
 
