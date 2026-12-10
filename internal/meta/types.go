@@ -11,8 +11,11 @@
 //	region json_form   {schema_sql, item}
 //	region breadcrumb  {}
 //	process sql        {sql, items_to_return}
-//	process form_fetch {table, pk_column, pk_item}
-//	process form_dml   {table, pk_column, pk_item, create_button, save_button, delete_button}
+//	process form_fetch {table, pk_column, pk_item, scope}
+//	process form_dml   {table, pk_column, pk_item, create_button, save_button, delete_button, scope}
+//	  scope: optional SQL predicate with :binds (e.g. "store_id = :G_STORE")
+//	  ANDed into the fetch/update/delete; rows outside it are not found and
+//	  an insert landing outside it is rejected (403) and rolled back.
 //	process clear_state {pages}
 //	item number        {decimals}
 //	item date          {calendar: ad|bs|both, with_time}

@@ -1,0 +1,18 @@
+no: 7
+alias: scoped
+title: Store-scoped form
+regions:
+  - static_id: form
+    type: form
+    title: Store order
+    settings: {table: so, pk_column: id}
+items:
+  - {name: P7_ID, type: hidden, region_static_id: form, source_type: column, source: id}
+  - {name: P7_NAME, type: text, label: Name, region_static_id: form, source_type: column, source: name}
+buttons:
+  - {static_id: CREATE, label: Create}
+  - {static_id: SAVE, label: Save}
+  - {static_id: DELETE, label: Delete}
+processes:
+  - {static_id: fetch, point: load, type: form_fetch, settings: {table: so, pk_column: id, pk_item: P7_ID, scope: "store = :G_STORE"}}
+  - {static_id: dml, point: submit, type: form_dml, settings: {table: so, pk_column: id, pk_item: P7_ID, create_button: CREATE, save_button: SAVE, delete_button: DELETE, scope: "store = :G_STORE"}}

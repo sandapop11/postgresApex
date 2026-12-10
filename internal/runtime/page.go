@@ -3,10 +3,12 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"apx/internal/auth"
 	"apx/internal/meta"
+	"apx/internal/sqlbind"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -264,8 +266,16 @@ func (p *pageCtx) formFetch(ctx context.Context, tx pgx.Tx, pr meta.Process) err
 		}
 		return nil
 	}
-	rows, err := tx.Query(ctx, "select * from "+ident(table)+" where "+ident(pkCol)+" = $1",
-		pgx.QueryResultFormats{pgx.TextFormatCode}, pk)
+	pred, args, err := p.scopePredicate(ctx, tx, pr, table)
+	if err != nil {
+		return err
+	}
+	args = append(args, pk)
+	sql := "select * from " + ident(table) + " where " + ident(pkCol) + " = $" + strconv.Itoa(len(args))
+	if pred != "" {
+		sql += " and " + pred
+	}
+	rows, err := tx.Query(ctx, sql, append([]any{pgx.QueryResultFormats{pgx.TextFormatCode}}, args...)...)
 	if err != nil {
 		return fmt.Errorf("process %s: %w", pr.StaticID, err)
 	}
@@ -494,4 +504,26 @@ func (p *pageCtx) breadcrumb() []Crumb {
 		out[len(rev)-1-i] = c
 	}
 	return out
+}
+
+// scopePredicate returns a form process's optional scope setting — a SQL
+// predicate with :binds written by the app developer, e.g.
+// "store_id = :G_STORE" — translated with sqlbind.Prepare, wrapped in
+// parentheses, and its bind values. The predicate uses $1..$n; callers
+// number their own parameters after len(args). pred is "" without a scope.
+func (p *pageCtx) scopePredicate(ctx context.Context, tx pgx.Tx, pr meta.Process, table string) (pred string, args []any, err error) {
+	scope := strings.TrimSpace(setting(pr.Settings, "scope"))
+	if scope == "" {
+		return "", nil, nil
+	}
+	prefix := "select 1 from " + ident(table) + " where ("
+	sql, binds, err := sqlbind.Prepare(ctx, tx, prefix+scope+"\n)")
+	if err != nil {
+		return "", nil, fmt.Errorf("process %s: scope: %w", pr.StaticID, err)
+	}
+	rest, ok := strings.CutPrefix(sql, prefix)
+	if !ok {
+		return "", nil, fmt.Errorf("process %s: scope: unexpected translation", pr.StaticID)
+	}
+	return "(" + rest, sqlbind.Args(binds, p.resolve), nil
 }

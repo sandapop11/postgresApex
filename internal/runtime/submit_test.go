@@ -162,3 +162,24 @@ func TestRunAjax(t *testing.T) {
 		t.Fatalf("non-ajax process: %v", err)
 	}
 }
+
+// Minor: CREATE after editing a row must not re-insert the stale pk kept in
+// session state (23505 → 500); only a pk sent with the request is used.
+func TestCreateAfterEditIgnoresStalePK(t *testing.T) {
+	f := newFixture(t)
+	s := f.login("clerk")
+	ctx := context.Background()
+	res, err := f.eng.Submit(ctx, s, 100, 5, runtime.SubmitRequest{Button: "CREATE", Items: map[string]string{"P5_NAME": "One"}})
+	if err != nil || !res.OK {
+		t.Fatalf("create: %+v %v", res, err)
+	}
+	first := res.Items["P5_ID"]
+	if res, err = f.eng.Submit(ctx, s, 100, 5, runtime.SubmitRequest{Button: "SAVE",
+		Items: map[string]string{"P5_ID": first, "P5_NAME": "One b"}}); err != nil || !res.OK {
+		t.Fatalf("save: %+v %v", res, err)
+	}
+	res, err = f.eng.Submit(ctx, s, 100, 5, runtime.SubmitRequest{Button: "CREATE", Items: map[string]string{"P5_NAME": "Two"}})
+	if err != nil || !res.OK || res.Items["P5_ID"] == first || f.count("o") != 2 {
+		t.Fatalf("second create: %+v %v (first id %s, rows %d)", res, err, first, f.count("o"))
+	}
+}

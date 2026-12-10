@@ -32,6 +32,10 @@ processes:
     point: load
     type: sql
     settings: {sql: "select 1 as p1_amount", items_to_return: [P1_AMOUNT]}
+  - static_id: fetch_scoped
+    point: load
+    type: form_fetch
+    settings: {table: orders, pk_column: id, pk_item: P1_STATUS, scope: "store_id = :G_STORE"}
 validations:
   - {static_id: amount_positive, item_name: P1_AMOUNT, type: sql_error, expression: "select case when :P1_AMOUNT::numeric <= 0 then 'Must be positive' end"}
 computations:

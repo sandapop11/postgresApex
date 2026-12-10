@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"apx/internal/auth"
@@ -312,7 +313,8 @@ func ints(v any) []int {
 
 // formDML inserts, updates or deletes the form row depending on which of
 // create_button / save_button / delete_button was pressed. Columns are
-// the form's column items the user can see and edit; "" is NULL.
+// the form's column items the user can see and edit; "" is NULL. An
+// optional scope setting restricts the rows it may touch.
 func (r *run) formDML(ctx context.Context, tx pgx.Tx, pr meta.Process) (bool, error) {
 	p := r.p
 	set := pr.Settings
@@ -335,11 +337,33 @@ func (r *run) formDML(ctx context.Context, tx pgx.Tx, pr meta.Process) (bool, er
 		}
 	}
 	pk := p.vals[pkItem]
+	// Optional scope predicate (e.g. "store_id = :G_STORE"): rows outside it
+	// are not found for update/delete; an insert landing outside it is
+	// forbidden and rolls back. Scope binds take $1..$n.
+	pred, scopeArgs, err := p.scopePredicate(ctx, tx, pr, table)
+	if err != nil {
+		return false, err
+	}
+	n := len(scopeArgs)
+	where := func(pkParam int) string {
+		w := fmt.Sprintf(" where %s = $%d", ident(pkCol), pkParam)
+		if pred != "" {
+			w += " and " + pred
+		}
+		return w
+	}
+	inScope := func(id string) (bool, error) {
+		var ok bool
+		err := tx.QueryRow(ctx, "select exists(select 1 from "+ident(table)+where(n+1)+")",
+			slices.Concat(scopeArgs, []any{id})...).Scan(&ok)
+		return ok, err
+	}
 	var tag pgconn.CommandTag
-	var err error
 	switch {
 	case is("create_button"):
-		if pk != "" {
+		// Use the pk only when the client sent it in this request: a stale pk
+		// in session state (from editing a row) must not be re-inserted.
+		if pk != "" && p.submitted[pkItem] {
 			cols = append(cols, ident(pkCol))
 			args = append(args, pk)
 		}
@@ -358,6 +382,15 @@ func (r *run) formDML(ctx context.Context, tx pgx.Tx, pr meta.Process) (bool, er
 		if err := tx.QueryRow(ctx, sql, args...).Scan(&newPK); err != nil {
 			return false, fmt.Errorf("process %s: %w", pr.StaticID, err)
 		}
+		if pred != "" {
+			ok, err := inScope(newPK)
+			if err != nil {
+				return false, fmt.Errorf("process %s: scope: %w", pr.StaticID, err)
+			}
+			if !ok {
+				return false, fmt.Errorf("process %s: %w: new row is outside the form scope", pr.StaticID, ErrForbidden)
+			}
+		}
 		p.vals[pkItem] = newPK
 		return true, nil
 	case is("save_button"):
@@ -365,19 +398,26 @@ func (r *run) formDML(ctx context.Context, tx pgx.Tx, pr meta.Process) (bool, er
 			return false, fmt.Errorf("%w: %s is empty", ErrBadRequest, pkItem)
 		}
 		if len(cols) == 0 {
+			ok, err := inScope(pk)
+			if err != nil {
+				return false, fmt.Errorf("process %s: %w", pr.StaticID, err)
+			}
+			if !ok {
+				return false, fmt.Errorf("process %s: %w: no row with %s = %s", pr.StaticID, meta.ErrNotFound, pkCol, pk)
+			}
 			return true, nil
 		}
 		sets := make([]string, len(cols))
 		for i, c := range cols {
-			sets[i] = fmt.Sprintf("%s = $%d", c, i+1)
+			sets[i] = fmt.Sprintf("%s = $%d", c, n+i+1)
 		}
-		tag, err = tx.Exec(ctx, "update "+ident(table)+" set "+strings.Join(sets, ", ")+
-			fmt.Sprintf(" where %s = $%d", ident(pkCol), len(cols)+1), append(args, pk)...)
+		all := slices.Concat(scopeArgs, args, []any{pk})
+		tag, err = tx.Exec(ctx, "update "+ident(table)+" set "+strings.Join(sets, ", ")+where(len(all)), all...)
 	case is("delete_button"):
 		if pk == "" {
 			return false, fmt.Errorf("%w: %s is empty", ErrBadRequest, pkItem)
 		}
-		tag, err = tx.Exec(ctx, "delete from "+ident(table)+" where "+ident(pkCol)+" = $1", pk)
+		tag, err = tx.Exec(ctx, "delete from "+ident(table)+where(n+1), slices.Concat(scopeArgs, []any{pk})...)
 	default:
 		return false, nil
 	}
