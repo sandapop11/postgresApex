@@ -168,3 +168,32 @@ func TestCSRFOnJSONGets(t *testing.T) {
 		t.Errorf("print without header: status %d, want 200", res.StatusCode)
 	}
 }
+
+func TestJSONFormSchemaRoute(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw")
+	if _, err := yamlio.ImportDir(context.Background(), e.tdb.Admin, ws.Name, "../runtime/testdata/app"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.login(ws.Name, "alice", "pw")
+	base := "/api/w/" + ws.Name + "/app/100/page/9/region/"
+	res := e.do("POST", base+"jf/schema", `{"items":{"P9_TITLE":"T"}}`, c, false)
+	if res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var d struct {
+		Schema   map[string]any `json:"schema"`
+		UISchema map[string]any `json:"ui_schema"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&d); err != nil || d.Schema["title"] != "T" || d.UISchema["name"] == nil {
+		t.Fatalf("body %+v (%v)", d, err)
+	}
+	for path, want := range map[string]int{"jf_hidden/schema": 404, "nope/schema": 404, "jf_nosql/schema": 400, "jf_empty/schema": 404} {
+		if res := e.do("POST", base+path, `{}`, c, false); res.StatusCode != want {
+			t.Errorf("%s: status %d want %d", path, res.StatusCode, want)
+		}
+	}
+	if res := e.do("POST", base+"jf/schema", `{}`, nil, false); res.StatusCode != 401 {
+		t.Errorf("no cookie: %d", res.StatusCode)
+	}
+}

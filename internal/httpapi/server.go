@@ -45,6 +45,7 @@ func (s *server) routes() {
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/nav", jsonGET(s.withSession(s.handleNav)))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/page/{page}", jsonGET(s.withSession(s.handlePage)))
 	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/region/{region}/data", s.withSession(s.handleRegionData))
+	s.mux.HandleFunc("POST /api/w/{ws}/app/{app}/page/{page}/region/{region}/schema", s.withSession(s.handleJSONFormSchema))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/page/{page}/region/{region}/views", jsonGET(s.withSession(s.handleViewsList)))
 	s.mux.HandleFunc("PUT /api/w/{ws}/app/{app}/page/{page}/region/{region}/views/{name}", s.withSession(s.handleViewPut))
 	s.mux.HandleFunc("DELETE /api/w/{ws}/app/{app}/page/{page}/region/{region}/views/{name}", s.withSession(s.handleViewDelete))

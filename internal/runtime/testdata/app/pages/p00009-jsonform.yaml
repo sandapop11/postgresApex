@@ -1,0 +1,30 @@
+no: 9
+alias: jsonform
+title: JSON form
+regions:
+  - static_id: jf
+    type: json_form
+    title: Status
+    settings:
+      item: P9_DATA
+      schema_sql: "select jsonb_build_object('type','object','required',jsonb_build_array('name'),'title',:P9_TITLE::text) as schema, '{\"name\":{\"ui:autofocus\":true}}'::jsonb as ui_schema"
+  - static_id: jf_hidden
+    type: json_form
+    title: Hidden
+    condition: {type: item_equals, value: "P9_TITLE=zzz"}
+    settings:
+      item: P9_DATA
+      schema_sql: "select '{}'::jsonb as schema, '{}'::jsonb as ui_schema"
+  - static_id: jf_nosql
+    type: json_form
+    title: No SQL
+    settings: {item: P9_DATA}
+  - static_id: jf_empty
+    type: json_form
+    title: Empty
+    settings:
+      item: P9_DATA
+      schema_sql: "select '{}'::jsonb as schema, '{}'::jsonb as ui_schema where false"
+items:
+  - {name: P9_DATA, type: hidden, label: Data}
+  - {name: P9_TITLE, type: text, label: Title}

@@ -113,6 +113,11 @@ export function getLov(
   return apiPost<LOVResult>(`${pagePath(ws, app, page)}/lov/${encodeURIComponent(item)}`, full)
 }
 
+export const getJsonFormSchema = (
+  ws: string, app: number | string, page: number | string, region: string, items: Record<string, string> = {},
+) => apiPost<{ schema: Record<string, unknown>; ui_schema: Record<string, unknown> }>(
+  `${pagePath(ws, app, page)}/region/${encodeURIComponent(region)}/schema`, { items })
+
 export function uploadFile(ws: string, file: File) {
   const fd = new FormData()
   fd.append('file', file)

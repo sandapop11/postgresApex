@@ -8,6 +8,7 @@ import { bindDynamicActions } from '../da/engine'
 import { createEvents, type PageActions } from '../da/events'
 import { targetHref } from '../shell/Nav'
 import { Buttons } from './Buttons'
+import { isPrintUrl, printUrl } from './print'
 import { useModalHost, type ModalCtl } from './modalContext'
 import { RegionHost } from './RegionHost'
 import { submitPage, type SubmitCtx } from './submit'
@@ -77,6 +78,12 @@ function PageStoreProvider({ ws, app, page, modal, children }: ProviderProps) {
       refreshRegion: (id) => env.current.qc.invalidateQueries({ queryKey: ['region', ws, app, String(pageNo), id] }),
       submit: (button) => submitPage(self, button),
       openTarget: async (nav, from) => {
+        if (isPrintUrl(nav?.url)) {
+          const r = printUrl(ws, app, nav.url, valuesRef.current)
+          if (r.error) notify(r.error, 'red')
+          else window.open(r.href, '_blank', 'noopener')
+          return
+        }
         const href = targetHref(ws, app, nav)
         if (!nav || href === undefined) return
         const { navigate: go, qc: client, host: modals } = env.current

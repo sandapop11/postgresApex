@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import type { ColumnInfo } from '../api/types'
 import { formatValue } from '../format/format'
 import { usePage } from '../render/PageView'
+import { isPrintUrl, printUrl } from '../render/print'
 import { substitute } from '../render/template'
+import { notify } from '../render/ui'
 import { targetHref } from '../shell/Nav'
 
 /**
@@ -18,6 +20,11 @@ export function CellRenderer({ col, row, region }: { col: ColumnInfo; row: Recor
   if (col.html_expr) {
     if (col.escape === false) return <span dangerouslySetInnerHTML={{ __html: substitute(col.html_expr, values, row, false) }} />
     return <span>{substitute(col.html_expr, values, row, false)}</span>
+  }
+  if (col.link && isPrintUrl(col.link.url)) {
+    const r = printUrl(ws, app, col.link.url, values, row)
+    if (r.error) return <Anchor component="button" type="button" size="sm" onClick={() => notify(r.error, 'red')}>{text}</Anchor>
+    return <Anchor href={r.href} target="_blank" rel="noopener noreferrer" size="sm">{text}</Anchor>
   }
   if (col.link) {
     const items = Object.fromEntries(Object.entries(col.link.items ?? {}).map(([k, t]) => [k, substitute(t, values, row, false)]))

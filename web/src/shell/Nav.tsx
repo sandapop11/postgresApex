@@ -1,10 +1,12 @@
 import { NavLink } from '@mantine/core'
 import { Link } from 'react-router-dom'
 import type { Nav as NavTarget, NavEntry } from '../api/types'
+import { isPrintUrl, printUrl } from '../render/print'
 
 /** Router path (with item params) for a navigation target; undefined for none. */
 export function targetHref(ws: string, app: string, t?: NavTarget): string | undefined {
   if (!t) return undefined
+  if (isPrintUrl(t.url)) return printUrl(ws, app, t.url, {}).href
   if (t.url) return t.url
   if (!t.page) return undefined
   const qs = new URLSearchParams(t.items ?? {})

@@ -1,0 +1,67 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MantineProvider } from '@mantine/core'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { PageView } from '../render/PageView'
+import '.'
+import type { ClientPage } from '../api/types'
+
+
+const page: ClientPage = {
+  app_id: 1, page_no: 5, title: 'Status', mode: 'normal', breadcrumb: [],
+  regions: [
+    { static_id: 'jf', seq: 1, type: 'json_form', title: 'Stone', col_span: 12, settings: { item: 'P5_DATA' } },
+    { static_id: 'out', seq: 2, type: 'static', title: '', col_span: 12, settings: { template: 'DATA=[&P5_DATA.]' } },
+  ],
+  items: [],
+  buttons: [{ static_id: 'go', seq: 1, label: 'Save', action: 'submit' }], dynamic_actions: [], values: { P5_DATA: '' },
+}
+const schema = {
+  type: 'object', required: ['name'],
+  properties: { name: { type: 'string', title: 'Name' }, note: { type: 'string', title: 'Note' } },
+}
+
+const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
+const fetchMock = vi.fn()
+beforeEach(() => {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/region/jf/schema')) return json({ schema, ui_schema: {} })
+    if (url.endsWith('/submit')) return json({ ok: true, items: {} })
+    return json(page)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+afterEach(() => { fetchMock.mockReset(); vi.unstubAllGlobals() })
+
+function show() {
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={['/w/demo/app/1/page/5']}>
+          <Routes><Route path="/w/:ws/app/:app/page/:page" element={<PageView />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </MantineProvider>,
+  )
+}
+const submits = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/submit'))
+
+it('editing a field writes the document JSON to the bound item', async () => {
+  show()
+  fireEvent.change(await screen.findByLabelText(/Name/), { target: { value: 'Ruby' } })
+  await waitFor(() => expect(screen.getByText('DATA=[{"name":"Ruby"}]')).toBeTruthy())
+})
+
+it('a missing required field blocks submit; filling it lets submit through', async () => {
+  show()
+  const name = await screen.findByLabelText(/Name/)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect((await screen.findAllByText(/required/i)).length).toBeGreaterThan(0)
+  expect(submits().length).toBe(0)
+  fireEvent.change(name, { target: { value: 'Ruby' } })
+  await waitFor(() => expect(screen.getByText('DATA=[{"name":"Ruby"}]')).toBeTruthy())
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(submits().length).toBe(1))
+  expect(JSON.parse(submits()[0][1].body as string).items.P5_DATA).toBe('{"name":"Ruby"}')
+})
