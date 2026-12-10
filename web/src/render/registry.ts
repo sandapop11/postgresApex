@@ -11,9 +11,16 @@ export interface ItemProps {
 }
 
 const regions = new Map<string, ComponentType<RegionProps>>()
+const ownItems = new Set<string>()
 const items = new Map<string, ComponentType<ItemProps>>()
 
-export const registerRegion = (type: string, c: ComponentType<RegionProps>): void => { regions.set(type, c) }
+/** rendersItems: the region lays out its own items; otherwise RegionHost renders them below the region content. */
+export const registerRegion = (type: string, c: ComponentType<RegionProps>, opts: { rendersItems?: boolean } = {}): void => {
+  regions.set(type, c)
+  if (opts.rendersItems) ownItems.add(type)
+  else ownItems.delete(type)
+}
+export const regionRendersItems = (type: string) => ownItems.has(type)
 export const registerItem = (type: string, c: ComponentType<ItemProps>): void => { items.set(type, c) }
 export const getRegion = (type: string) => regions.get(type)
 export const getItem = (type: string) => items.get(type)

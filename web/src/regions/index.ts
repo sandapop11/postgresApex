@@ -10,7 +10,7 @@ import { StaticRegion } from './StaticRegion'
 
 registerRegion('static', StaticRegion)
 registerRegion('breadcrumb', BreadcrumbRegion)
-registerRegion('form', FormRegion)
+registerRegion('form', FormRegion, { rendersItems: true })
 registerRegion('report', ReportRegion)
 registerRegion('grid', GridRegion)
 registerRegion('chart', ChartRegion)

@@ -1,5 +1,5 @@
-import { Alert, Input } from '@mantine/core'
-import type { ClientItem } from '../api/types'
+import { Alert, Input, SimpleGrid } from '@mantine/core'
+import type { ClientItem, ClientRegion } from '../api/types'
 import { usePage } from './PageView'
 import { getItem } from './registry'
 
@@ -25,5 +25,21 @@ export function ItemHost({ item }: { item: ClientItem }) {
     <Input.Wrapper id={item.name} label={inline ? undefined : item.label} withAsterisk={!!item.required && !inline} error={error}>
       <Comp item={item} />
     </Input.Wrapper>
+  )
+}
+
+/** The items of one region in a grid (region settings.columns, default 2); null when it has none to show. */
+export function RegionItems({ region }: { region: ClientRegion }) {
+  const { page, hidden } = usePage()
+  const items = page.items
+    .filter((i) => i.region_static_id === region.static_id && i.type !== 'hidden' && !hidden.has(i.name))
+    .sort((a, b) => a.seq - b.seq)
+  if (items.length === 0) return null
+  const n = Number(region.settings.columns)
+  const cols = Number.isInteger(n) && n >= 1 ? n : 2
+  return (
+    <SimpleGrid cols={{ base: 1, sm: cols }}>
+      {items.map((i) => <ItemHost key={i.name} item={i} />)}
+    </SimpleGrid>
   )
 }

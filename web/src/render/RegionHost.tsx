@@ -1,16 +1,21 @@
 import { Alert, Grid } from '@mantine/core'
 import type { ClientRegion } from '../api/types'
 import { Buttons } from './Buttons'
+import { RegionItems } from './ItemHost'
 import { usePage } from './PageView'
-import { getRegion } from './registry'
+import { getRegion, regionRendersItems } from './registry'
 
-/** Renders one region via the registry, with its child regions nested in a grid and its buttons below. */
+/**
+ * Renders one region via the registry, then (as its children) its items unless the region type lays them out
+ * itself (form), its child regions nested in a grid, and its buttons.
+ */
 export function RegionHost({ region }: { region: ClientRegion }) {
   const { page, hidden } = usePage()
   if (hidden.has(region.static_id)) return null
   const kids = page.regions.filter((r) => r.parent_static_id === region.static_id)
   const nested = (
     <>
+      {!regionRendersItems(region.type) && <RegionItems region={region} />}
       {kids.length > 0 && (
         <Grid>
           {kids.map((k) => (

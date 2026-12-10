@@ -10,6 +10,9 @@
 //	region chart       {chart_type: bar|line|pie|area, label_column, value_columns}
 //	region json_form   {schema_sql, item}
 //	region breadcrumb  {}
+//	region (any type)  {columns}: grid columns for the items placed in the
+//	  region (item region_static_id), default 2; non-form regions show them
+//	  below their own content
 //	process sql        {sql, items_to_return}
 //	process form_fetch {table, pk_column, pk_item, scope}
 //	process form_dml   {table, pk_column, pk_item, create_button, save_button, delete_button, scope}

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PageView } from './PageView'
 import '../regions'
+import '../items'
 import type { ClientPage } from '../api/types'
 
 const page: ClientPage = {
@@ -49,4 +50,27 @@ it('renders title, static region, breadcrumb and unsupported types', async () =>
   expect(url).toBe('/api/w/demo/app/1/page/2?P2_ID=5')
   expect(init.credentials).toBe('include')
   expect(new Headers(init.headers).get('X-APX-Request')).toBe('1')
+})
+
+it('renders the items of any region type, form items once', async () => {
+  const withItems: ClientPage = {
+    ...page,
+    regions: [
+      { static_id: 'filters', seq: 1, type: 'static', title: 'Filter', col_span: 12, settings: {} },
+      { static_id: 'f', seq: 2, type: 'form', title: 'Form', col_span: 12, settings: {} },
+      { static_id: 'odd', seq: 3, type: 'hologram', title: 'Odd', col_span: 12, settings: {} },
+    ],
+    items: [
+      { name: 'P2_STATUS', seq: 1, region_static_id: 'filters', type: 'text', label: 'Status', settings: {} },
+      { name: 'P2_NAME', seq: 2, region_static_id: 'f', type: 'text', label: 'Name', settings: {} },
+      { name: 'P2_ODD', seq: 3, region_static_id: 'odd', type: 'text', label: 'Odd item', settings: {} },
+      { name: 'P2_ID', seq: 4, region_static_id: 'filters', type: 'hidden', label: '', settings: {} },
+    ],
+    values: { P2_STATUS: 'Ready', P2_NAME: 'Ram', P2_ODD: 'x' },
+  }
+  fetchMock.mockResolvedValue(new Response(JSON.stringify(withItems), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  renderPage()
+  expect(((await screen.findByLabelText('Status')) as HTMLInputElement).value).toBe('Ready')
+  expect(screen.getAllByLabelText('Name')).toHaveLength(1)
+  expect((screen.getByLabelText('Odd item') as HTMLInputElement).value).toBe('x')
 })
