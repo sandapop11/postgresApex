@@ -118,6 +118,13 @@ Open <http://localhost:8080/w/builder/login> and sign in as that user. The
 builder edits the app directory given to `apx dev`. Its session is separate
 from your sessions in other workspaces.
 
+The builder is a development tool only. Its session cookie is scoped by path,
+which is not an isolation boundary inside one origin: any page served by the
+same `apx dev` (including the designer's preview iframe, page `js`, and
+`raw_html` static regions of the app being built) can call the builder API
+with your builder session and so edit or delete the app's files. Only run
+`apx dev` on apps whose code you trust, and keep it bound to localhost.
+
 Other commands:
 
 ```text
