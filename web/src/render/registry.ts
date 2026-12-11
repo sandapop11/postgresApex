@@ -24,3 +24,5 @@ export const regionRendersItems = (type: string) => ownItems.has(type)
 export const registerItem = (type: string, c: ComponentType<ItemProps>): void => { items.set(type, c) }
 export const getRegion = (type: string) => regions.get(type)
 export const getItem = (type: string) => items.get(type)
+export const registeredRegionTypes = (): string[] => [...regions.keys()]
+export const registeredItemTypes = (): string[] => [...items.keys()]
