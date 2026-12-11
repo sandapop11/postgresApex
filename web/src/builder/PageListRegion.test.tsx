@@ -4,6 +4,7 @@ import { ModalsProvider } from '@mantine/modals'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ModalHost } from '../render/ModalHost'
 import { PageView } from '../render/PageView'
 import '../regions'
 import type { ClientPage } from '../api/types'
@@ -21,6 +22,10 @@ const shell: ClientPage = {
   items: [], buttons: [], dynamic_actions: [], values: {},
 }
 const designer: ClientPage = { ...shell, page_no: 2, regions: [], items: [{ name: 'P2_PAGE', seq: 1, type: 'hidden', label: '' } as never] }
+const create: ClientPage = {
+  ...shell, page_no: 5, mode: 'modal', title: 'Create wizard', regions: [],
+  buttons: [{ static_id: 'GO', seq: 1, label: 'Go', action: 'submit', hot: true } as never],
+}
 const yaml: ClientPage = { ...shell, page_no: 6, mode: 'modal', regions: [] }
 const appInfo = (): BuilderApp => ({
   app_id: 999999, alias: 'builder', name: 'Builder', workspace: 'demo', schema: 'ws_demo', home_page: 1, app_hash: 'a',
@@ -45,7 +50,9 @@ function show() {
       <ModalsProvider>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={['/w/builder/app/999999/page/1']}>
-            <Routes><Route path="/w/:ws/app/:app/page/:page" element={<PageView />} /></Routes>
+            <ModalHost>
+              <Routes><Route path="/w/:ws/app/:app/page/:page" element={<PageView />} /></Routes>
+            </ModalHost>
           </MemoryRouter>
         </QueryClientProvider>
       </ModalsProvider>
@@ -102,4 +109,33 @@ it('Create page targets page 5', async () => {
   await screen.findByText('Detail')
   fireEvent.click(screen.getByText('Create page'))
   await waitFor(() => expect(fetched('/page/5')).toBe(true))
+})
+
+function closeCreateWith(items: Record<string, string>) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/page/5/submit')) return json({ ok: true, items, close_dialog: true })
+    if (url.includes('/page/5')) return json(create)
+    if (url.includes('/page/2')) return json(designer)
+    return json(shell)
+  }))
+}
+
+it('closing the create modal with P2_PAGE refreshes the list and opens the designer for it', async () => {
+  closeCreateWith({ P2_PAGE: '7' })
+  show()
+  await screen.findByText('Detail')
+  fireEvent.click(screen.getByText('Create page'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Go' }))
+  await waitFor(() => expect(fetched('/page/2', 'P2_PAGE=7')).toBe(true))
+  await waitFor(() => expect(api.app).toHaveBeenCalledTimes(2))
+})
+
+it('closing a modal with no items only refreshes the list', async () => {
+  closeCreateWith({})
+  show()
+  await screen.findByText('Detail')
+  fireEvent.click(screen.getByText('Create page'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Go' }))
+  await waitFor(() => expect(api.app).toHaveBeenCalledTimes(2))
+  expect(fetched('/page/2')).toBe(false)
 })

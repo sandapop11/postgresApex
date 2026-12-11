@@ -32,15 +32,19 @@ export default function PageListRegion({ region }: RegionProps) {
   const qc = useQueryClient()
   const app = useQuery({ queryKey: BUILDER_APP_KEY, queryFn: builderApi.app, retry: false })
 
-  // Create-page and YAML modals report back through dialog_closed: reload the list.
+  const from = { region: region.static_id }
+  const open = (no: number) => { void openTarget({ page: DESIGNER_PAGE, items: { P2_PAGE: String(no) } }, from) }
+
+  // Create-page and YAML modals report back through dialog_closed: reload the list; a created page (P2_PAGE) opens in the designer.
   useEffect(() => events.subscribe((ev) => {
     if (ev.type === 'dialog_closed' && ev.region === region.static_id) {
       void qc.invalidateQueries({ queryKey: BUILDER_APP_KEY })
+      const created = ev.items?.P2_PAGE
+      if (created) open(Number(created))
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [events, qc, region.static_id])
 
-  const from = { region: region.static_id }
-  const open = (no: number) => { void openTarget({ page: DESIGNER_PAGE, items: { P2_PAGE: String(no) } }, from) }
   const create = () => { void openTarget({ page: CREATE_PAGE }, from) }
   const editYaml = (file: string) => { void openTarget({ page: YAML_PAGE, items: { P6_PATH: file } }, from) }
 
