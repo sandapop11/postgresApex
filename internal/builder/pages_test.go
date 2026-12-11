@@ -395,7 +395,7 @@ func TestFilePathRejected(t *testing.T) {
 		"", "pages/", "pages", "pages/x.yml", "app.yml", "other.yaml", "app.yaml/", "/app.yaml",
 		"../app.yaml", "../x.yaml", "pages/../app.yaml", "pages/../../x.yaml", "pages/..x.yaml", "pages/x..yaml",
 		"pages/a/b.yaml", "pages//x.yaml", `pages\x.yaml`, `pages/..\x.yaml`, `..\x.yaml`,
-		"/etc/passwd", "C:/x.yaml", `C:\x.yaml`, "pages/.yaml/..", "app.yaml/../x.yaml", "pages/x.yaml\x00",
+		"/etc/passwd", "APP.YAML", "App.yaml", "C:/x.yaml", `C:\x.yaml`, "pages/.yaml/..", "app.yaml/../x.yaml", "pages/x.yaml\x00",
 	}
 	for _, p := range bad {
 		q := "file?path=" + url.QueryEscape(p)
@@ -589,5 +589,73 @@ func TestReferencesRoute(t *testing.T) {
 		if f := m["file"].(string); f != "app.yaml" && !s.exists(f) {
 			t.Fatalf("reference file %q does not exist", f)
 		}
+	}
+}
+
+func TestCaseOnlyAliasChange(t *testing.T) {
+	s := newSession(t, withAppDir(demoApp))
+	got := s.mustCall("GET", "page/4", nil)
+	page := pageOf(got)
+	page["alias"] = "Order-Form"
+	out := s.mustCall("PUT", "page/4", map[string]any{"page": page, "base_hash": got["hash"]})
+	if !strings.EqualFold(out["file"].(string), "pages/p00004-order-form.yaml") {
+		t.Fatalf("file = %v", out["file"])
+	}
+	l, err := yamlio.ReadFS(os.DirFS(s.e.appDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.App.Pages[4] == nil || l.App.Pages[4].Alias != "Order-Form" || len(l.App.Pages) != 5 {
+		t.Fatalf("pages on disk: %v", l.PageFiles)
+	}
+	if len(s.snapshot()) != 6 {
+		t.Fatalf("files = %d, want 6", len(s.snapshot()))
+	}
+}
+
+func TestRenumberOntoOtherPagesFile(t *testing.T) {
+	s := newSession(t, withAppDir(demoApp))
+	// Page 4's file becomes page 12 but keeps its name.
+	raw := s.mustCall("GET", "file?path=pages/p00004-order-form.yaml", nil)
+	content := strings.Replace(raw["content"].(string), "no: 4", "no: 12", 1)
+	s.mustCall("PUT", "file", map[string]any{"path": "pages/p00004-order-form.yaml", "content": content, "base_hash": raw["hash"]})
+
+	got := s.mustCall("GET", "page/1", nil)
+	page := pageOf(got)
+	page["no"] = 4
+	page["alias"] = "order-form"
+	snap := s.snapshot()
+	st, out := s.call("PUT", "page/1", map[string]any{"page": page, "base_hash": got["hash"]})
+	if st != 422 {
+		t.Fatalf("status %d: %v", st, out)
+	}
+	if !reflect.DeepEqual(snap, s.snapshot()) {
+		t.Error("files changed")
+	}
+	if s.dbPageCount(s.e.appID, 12) != 1 || s.dbPageCount(s.e.appID, 1) != 1 || s.dbPageCount(s.e.appID, 4) != 0 {
+		t.Error("database changed")
+	}
+}
+
+func TestRawFileCaseVariantAndIDChange(t *testing.T) {
+	s := newSession(t, withAppDir(demoApp))
+	snap := s.snapshot()
+	st, out := s.call("PUT", "file", map[string]any{"path": "pages/P00004-ORDER-FORM.yaml", "content": "no: 12\n", "base_hash": ""})
+	if st != 400 {
+		t.Fatalf("case variant: status %d: %v", st, out)
+	}
+
+	raw := s.mustCall("GET", "file?path=app.yaml", nil)
+	content := strings.Replace(raw["content"].(string), "id: 100", "id: 101", 1)
+	st, out = s.call("PUT", "file", map[string]any{"path": "app.yaml", "content": content, "base_hash": raw["hash"]})
+	if st != 422 {
+		t.Fatalf("id change: status %d: %v", st, out)
+	}
+	if !reflect.DeepEqual(snap, s.snapshot()) {
+		t.Error("files changed")
+	}
+	var n int
+	if err := s.e.tdb.Admin.QueryRow(context.Background(), "select count(*) from apx.app where id = 101").Scan(&n); err != nil || n != 0 {
+		t.Errorf("app 101 rows = %d, err %v", n, err)
 	}
 }

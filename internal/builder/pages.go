@@ -107,12 +107,22 @@ func (a *API) mutate(ctx context.Context, fn func(l *yamlio.Loaded) ([]appdir.Fi
 		fnDone = err == nil
 		return changes, app, err
 	})
+	return classify(err, fnDone)
+}
+
+// classify maps an Update error to an API error. Errors from fn keep their
+// status; after fn succeeded, a file system failure (including a failed
+// rename or a syscall error) is a 500 and anything else a rejected import
+// (422).
+func classify(err error, fnDone bool) error {
 	var ae *apiError
 	var pe *fs.PathError
+	var le *os.LinkError
+	var se *os.SyscallError
 	switch {
 	case err == nil, errors.As(err, &ae):
 		return err
-	case fnDone && !errors.As(err, &pe):
+	case fnDone && !errors.As(err, &pe) && !errors.As(err, &le) && !errors.As(err, &se):
 		return invalid(err)
 	}
 	return err
@@ -346,6 +356,18 @@ func (a *API) putPage(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
 		file = oldFile
 		if np.No != no || np.Alias != old.Alias {
 			file = yamlio.PageFileName(np)
+			if strings.EqualFold(file, oldFile) {
+				// Same file on a case-insensitive file system: keep the
+				// existing name, never write and then delete it.
+				file = oldFile
+			}
+		}
+		if file != oldFile {
+			for other, f := range l.PageFiles {
+				if other != no && strings.EqualFold(f, file) {
+					return nil, nil, invalid(fmt.Errorf("file %s already holds page %d", f, other))
+				}
+			}
 		}
 		data, err := yamlio.EncodePage(l.App.Pages[np.No])
 		if err != nil {
@@ -508,6 +530,13 @@ func (a *API) putFile(w http.ResponseWriter, r *http.Request, _ *auth.Session) {
 	}
 	data := []byte(req.Content)
 	err := a.mutate(r.Context(), func(l *yamlio.Loaded) ([]appdir.FileChange, *meta.App, error) {
+		// Before the base check: on a case-insensitive file system a
+		// case variant would hash (and later overwrite) another file.
+		for _, f := range l.PageFiles {
+			if f != req.Path && strings.EqualFold(f, req.Path) {
+				return nil, nil, badRequest("%s: differs only in case from existing %s", req.Path, f)
+			}
+		}
 		if err := a.checkBase(req.Path, req.BaseHash); err != nil {
 			return nil, nil, err
 		}
@@ -533,6 +562,9 @@ func withRawFile(l *yamlio.Loaded, rel string, data []byte) (*meta.App, error) {
 		app := &meta.App{}
 		if err := dec.Decode(app); err != nil {
 			return nil, invalid(fmt.Errorf("%s: %w", rel, err))
+		}
+		if app.ID != l.App.ID {
+			return nil, invalid(errors.New("app id cannot be changed in the builder"))
 		}
 		app.Pages = l.App.Pages
 		return app, settle(app)
