@@ -20,7 +20,7 @@ function Row({ kind, id, label, depth, selected, dispatch }: {
   )
 }
 
-/** Every component of the page by hierarchy: regions with their items and buttons, then processes, validations, computations, DAs. */
+/** Every component of the page by hierarchy: regions with their items and buttons, page-level buttons, then processes, validations, computations, DAs. */
 export function Tree({ page, selected, dispatch }: { page: Page; selected: Sel | null; dispatch: Dispatch<DesignerAction> }) {
   const row = (kind: Kind, id: string, label: string, depth: number) => (
     <Row key={`${kind}:${id}`} kind={kind} id={id} label={label} depth={depth} selected={selected} dispatch={dispatch} />
@@ -32,6 +32,8 @@ export function Tree({ page, selected, dispatch }: { page: Page; selected: Sel |
       ...regionRows(r.static_id, depth + 1),
       ...(page.buttons ?? []).filter((b) => b.region_static_id === r.static_id).sort(bySeq).map((b) => row('button', b.static_id, `${b.label || b.static_id} [button]`, depth + 1)),
     ])
+  // Page-level buttons (no region, or one that does not exist) are listed on their own.
+  const regionIds = new Set((page.regions ?? []).map((r) => r.static_id))
   const group = (title: string, rows: React.ReactNode[]) =>
     rows.length > 0 && (
       <Box mt="xs">
@@ -43,6 +45,8 @@ export function Tree({ page, selected, dispatch }: { page: Page; selected: Sel |
     <Box data-testid="tree">
       {row('page', '', `Page ${page.no}${page.title ? ` - ${page.title}` : ''}`, 0)}
       {regionRows('', 1)}
+      {group('Buttons', [...(page.buttons ?? [])].filter((b) => !regionIds.has(b.region_static_id ?? '')).sort(bySeq)
+        .map((b) => row('button', b.static_id, `${b.label || b.static_id} [button]`, 1)))}
       {group('Processes', [...(page.processes ?? [])].sort(bySeq).map((x) => row('process', x.static_id, `${x.static_id} (${x.type})`, 1)))}
       {group('Validations', [...(page.validations ?? [])].sort(bySeq).map((x) => row('validation', x.static_id, `${x.static_id} (${x.type})`, 1)))}
       {group('Computations', [...(page.computations ?? [])].sort(bySeq).map((x) => row('computation', x.static_id, `${x.item_name} (${x.type})`, 1)))}
