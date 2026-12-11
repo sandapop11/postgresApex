@@ -206,6 +206,8 @@ Items get two new fields, in `meta.Item`, `apx.item` (migration), YAML import/ex
 
 Rendering (my call on the rules): items of a region always sit in a 12-column grid. An item's width is its `col_span`, or if unset `12 / settings.columns` (so `columns: 2` gives 6, as today, and existing pages render unchanged). An item goes on the current row if `new_row` is false and it fits; otherwise it starts a new row. On small screens every item is full width, as today. `validate` rejects `col_span` outside 0–12.
 
+Checked at the final review: for `columns` 1, 2, 3, 4, 6 and 12 items have the same widths and the same 16px (Mantine `md`) gaps between columns and between rows as the phase-1 `SimpleGrid` (both give a span of `12 / columns` the width `(W + 16) / columns - 16`; `e2e/demo.spec.ts` "form item rows keep the same gap as the columns" measures the two-column order form). Each row is its own 12-column grid, so the rows sit in a `Stack` with gap `md`; without it the grids' negative margins collapsed and the row gap was 8px. Column counts that do not divide 12 (5, 7–11) now differ: the default width is `floor(12 / columns)`, so a full row leaves the right edge empty (for example `columns: 5` gives five items of span 2, filling 10 of 12), where the old grid stretched them across the whole width. Set `col_span` on the items to fill the row.
+
 The designer's property panel offers col span 1–12 and a "New row" switch; the canvas uses the same row rules so it matches the preview.
 
 ### 6.10 Testing

@@ -1,4 +1,4 @@
-import { Alert, Grid, Input } from '@mantine/core'
+import { Alert, Grid, Input, Stack } from '@mantine/core'
 import type { ClientItem, ClientRegion } from '../api/types'
 import { layoutItems } from './itemLayout'
 import { usePage } from './PageView'
@@ -38,8 +38,10 @@ export function RegionItems({ region }: { region: ClientRegion }) {
   if (items.length === 0) return null
   const n = Number(region.settings.columns)
   const cols = Number.isInteger(n) && n >= 1 ? n : 2
+  // One Grid per row. The Stack keeps rows apart by the column gutter (md), as the single SimpleGrid did before
+  // rows existed: a Grid's negative margins would otherwise collapse across rows and halve the gap.
   return (
-    <>
+    <Stack gap="md">
       {layoutItems(items, cols).map((row, r) => (
         <Grid key={r}>
           {row.map(({ item, span }) => (
@@ -49,6 +51,6 @@ export function RegionItems({ region }: { region: ClientRegion }) {
           ))}
         </Grid>
       ))}
-    </>
+    </Stack>
   )
 }

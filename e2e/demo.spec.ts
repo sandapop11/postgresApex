@@ -268,3 +268,26 @@ test('viewer: no Update status button and no estimate price column', async ({ pa
   const res = await page.request.get(`/api/w/${WS}/app/${APP}/print/job_card?P3_ID=1`)
   expect(res.status()).toBe(403)
 })
+
+// Items are laid out in rows on a 12-column grid (col_span/new_row). Existing pages must look as before, when
+// the items sat in one SimpleGrid: the gap between item rows equals the gap between columns (Mantine spacing md).
+test('admin: form item rows keep the same gap as the columns', async ({ page }) => {
+  await login(page, 'admin')
+  await page.goto(pageUrl(4))
+  const box = async (text: string) => {
+    const wrapper = page.getByText(label(text), { exact: true }).first()
+      .locator('xpath=ancestor::div[contains(@class, "mantine-InputWrapper-root")][1]')
+    const b = await wrapper.boundingBox()
+    if (!b) throw new Error(`no box for ${text}`)
+    return b
+  }
+  // Two columns (the default): Customer | Type, then Order date | Delivery date.
+  const [customer, type, orderDate, deliveryDate] = await Promise.all(
+    ['Customer', 'Type', 'Order date', 'Delivery date'].map(box))
+  const colGap = type.x - (customer.x + customer.width)
+  const rowGap = orderDate.y - Math.max(customer.y + customer.height, type.y + type.height)
+  expect(colGap).toBeCloseTo(16, 0)
+  expect(rowGap).toBeCloseTo(colGap, 0)
+  expect(deliveryDate.x).toBeCloseTo(type.x, 0)
+  expect(customer.width).toBeCloseTo(type.width, 0)
+})
