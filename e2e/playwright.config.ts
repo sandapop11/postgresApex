@@ -27,7 +27,8 @@ const url = baseURL()
 export default defineConfig({
   // Absolute paths: the config is also loaded through ../playwright.config.ts.
   testDir: __dirname,
-  testMatch: '*.spec.ts',
+  // builder.spec.ts needs `apx dev` on the test database: playwright.builder.config.ts.
+  testMatch: 'demo.spec.ts',
   outputDir: path.join(__dirname, 'test-results'),
   // The tests share one database; run them one at a time, in file order.
   fullyParallel: false,
