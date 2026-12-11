@@ -82,6 +82,6 @@ export const daCommon: Field[] = [
   f('selector', 'Selector (JSON)', 'json'),
   f('client_condition', 'Client condition (JSON)', 'json'),
   f('auth_key', 'Auth key', 'authkey'),
-  f('actions', 'Actions (JSON)', 'json'),
+  f('actions', 'Actions', 'daactions'),
 ]
 export const daByEvent: Record<string, Field[]> = { load: [], change: [], click: [], dialog_closed: [] }

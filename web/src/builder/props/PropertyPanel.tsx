@@ -4,7 +4,11 @@ import { SqlEditor } from '../editors/SqlEditor'
 import type { DesignerAction, DesignerState, Kind, Sel } from '../state/designer'
 import type { BuilderApp, Condition, Nav, Page } from '../types'
 import type { Field } from './fields'
-import { AuthKeyPicker, ColumnPicker, ItemPicker, ItemsPicker, LovPicker, PagePicker, TablePicker } from './pickers'
+import { DaActionsField } from './DaActionsField'
+import {
+  AuthKeyPicker, ButtonPicker, ButtonsPicker, ColumnPicker, ItemPicker, ItemsPicker, LovPicker, PagePicker, ProcessPicker, RegionsPicker,
+  TablePicker,
+} from './pickers'
 import { propertySchemas } from './schema'
 
 type Bag = Record<string, unknown>
@@ -124,7 +128,7 @@ function FieldEditor({ field, value, commit, ctx }: { field: Field; value: unkno
   const text = str(value)
   const setText = (v: string) => commit(v === '' ? undefined : v)
   let kind = field.kind
-  if (field.key === 'source') {
+  if (field.key === 'source' && !field.inSettings) {
     // The source editor follows the component's source_type.
     const t = str(ctx.comp.source_type)
     if (t === 'table') kind = 'table'
@@ -168,6 +172,17 @@ function FieldEditor({ field, value, commit, ctx }: { field: Field; value: unkno
       return <NavField label={label} value={value as Nav | null | undefined} onCommit={commit} app={ctx.app} />
     case 'json':
       return <JsonField label={label} value={value} onCommit={commit} />
+    case 'regions':
+      return <RegionsPicker label={label} value={value} onCommit={(v) => commit(v.length ? v : undefined)} page={ctx.page} />
+    case 'buttons':
+      return <ButtonsPicker label={label} value={value} onCommit={(v) => commit(v.length ? v : undefined)} page={ctx.page} />
+    case 'button':
+      return <ButtonPicker label={label} value={text} onCommit={setText} page={ctx.page} />
+    case 'process':
+      return <ProcessPicker label={label} value={text} onCommit={setText} page={ctx.page} />
+    case 'daactions':
+      return <DaActionsField label={label} value={value} onCommit={commit}
+        renderField={(f, v, c, key) => <FieldEditor key={key} field={f} value={v} commit={c} ctx={ctx} />} />
   }
 }
 

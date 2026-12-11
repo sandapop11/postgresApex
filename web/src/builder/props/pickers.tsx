@@ -65,8 +65,24 @@ export function ItemPicker({ label, value, onCommit, page }: PickerProps & { pag
   return <NativeSelect label={label} data={opts(withCurrent(itemNames(page), value), '')} value={value} onChange={(e) => onCommit(e.currentTarget.value)} />
 }
 
-/** Stored as an array of item names. A comma-separated string value is read as a list. */
-export function ItemsPicker({ label, value, onCommit, page }: { label: string; value: unknown; onCommit(v: string[]): void; page: Page }) {
+/** A multi-select over `names`, stored as an array. A comma-separated string value is read as a list. */
+function NamesPicker({ label, value, onCommit, names }: { label: string; value: unknown; onCommit(v: string[]): void; names: string[] }) {
   const current = Array.isArray(value) ? value.map(String) : typeof value === 'string' ? value.split(/[,:]/).map((x) => x.trim()).filter(Boolean) : []
-  return <MultiSelect label={label} data={[...new Set([...itemNames(page), ...current])]} value={current} onChange={onCommit} searchable />
+  return <MultiSelect label={label} data={[...new Set([...names, ...current])]} value={current} onChange={onCommit} searchable />
+}
+
+type ListPickerProps = { label: string; value: unknown; onCommit(v: string[]): void; page: Page }
+export const ItemsPicker = ({ page, ...p }: ListPickerProps) => <NamesPicker {...p} names={itemNames(page)} />
+export const RegionsPicker = ({ page, ...p }: ListPickerProps) => <NamesPicker {...p} names={(page.regions ?? []).map((r) => r.static_id)} />
+export const ButtonsPicker = ({ page, ...p }: ListPickerProps) => <NamesPicker {...p} names={(page.buttons ?? []).map((b) => b.static_id)} />
+
+export function ButtonPicker({ label, value, onCommit, page }: PickerProps & { page: Page }) {
+  const names = withCurrent((page.buttons ?? []).map((b) => b.static_id), value)
+  return <NativeSelect label={label} data={opts(names, '')} value={value} onChange={(e) => onCommit(e.currentTarget.value)} />
+}
+
+/** Processes a dynamic action can run: the page's ajax processes. */
+export function ProcessPicker({ label, value, onCommit, page }: PickerProps & { page: Page }) {
+  const names = withCurrent((page.processes ?? []).filter((p) => p.point === 'ajax').map((p) => p.static_id), value)
+  return <NativeSelect label={label} data={opts(names, '')} value={value} onChange={(e) => onCommit(e.currentTarget.value)} />
 }

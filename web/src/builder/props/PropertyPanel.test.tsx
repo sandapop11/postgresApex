@@ -66,3 +66,49 @@ it('does not dispatch on typing, only on blur, and ignores invalid JSON', () => 
   expect(dispatch).not.toHaveBeenCalled()
   expect(screen.getByText(/Invalid JSON/)).toBeTruthy()
 })
+
+it('edits DA actions as a typed list: type, settings, branch, add, reorder, remove; unknown settings are kept', () => {
+  const daPage: Page = {
+    ...page,
+    regions: [...page.regions!, { static_id: 'grid', type: 'report' }],
+    dynamic_actions: [{
+      static_id: 'd1', seq: 10, event: 'change', selector: { type: 'item', name: 'P1_NAME' },
+      actions: [{ seq: 10, action: 'refresh', settings: { regions: ['grid'], custom: 1 } }],
+    }],
+  }
+  let latest!: DesignerState
+  function DaHarness() {
+    const [s, d] = useReducer(designerReducer, { ...initialDesigner(daPage, 'h'), selected: { kind: 'da', id: 'd1' } })
+    latest = s
+    return <PropertyPanel state={s} dispatch={d as (a: DesignerAction) => void} app={app} />
+  }
+  wrap(<DaHarness />)
+  const actions = () => latest.page.dynamic_actions![0].actions!
+
+  expect(screen.getAllByLabelText('Regions').length).toBeGreaterThan(0) // refresh reads settings.regions
+  expect((screen.getByLabelText('Other settings (JSON)') as HTMLTextAreaElement).value).toContain('"custom": 1')
+
+  fireEvent.change(screen.getByLabelText('Action 1'), { target: { value: 'notify' } })
+  expect(actions()[0]).toEqual({ seq: 10, action: 'notify', settings: { regions: ['grid'], custom: 1 } })
+  const msg = screen.getByLabelText('Message')
+  fireEvent.change(msg, { target: { value: 'Saved' } })
+  fireEvent.blur(msg)
+  expect(actions()[0].settings).toEqual({ regions: ['grid'], custom: 1, message: 'Saved' })
+  fireEvent.change(screen.getByLabelText('Branch'), { target: { value: 'false' } })
+  expect(actions()[0].branch).toBe('false')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
+  expect(actions()).toHaveLength(2)
+  expect(actions()[1]).toEqual({ seq: 20, action: 'show' })
+  fireEvent.change(screen.getByLabelText('Action 2'), { target: { value: 'set_value' } })
+  expect(screen.getByLabelText(/^Value/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'process' } })
+  expect(screen.queryByLabelText(/^Value/)).toBeNull() // source process: process fields instead
+  expect(screen.getByLabelText('Process (ajax)')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Move action 2 up' }))
+  expect(actions().map((a) => [a.seq, a.action])).toEqual([[10, 'set_value'], [20, 'notify']])
+  fireEvent.click(screen.getByRole('button', { name: 'Remove action 1' }))
+  expect(actions().map((a) => a.action)).toEqual(['notify'])
+  expect(latest.page.dynamic_actions![0].selector).toEqual({ type: 'item', name: 'P1_NAME' })
+})
