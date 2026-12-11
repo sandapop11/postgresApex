@@ -16,6 +16,7 @@ func TestBuilderRoutesGuarded(t *testing.T) {
 	e.addTargetUser("bob", "pw", "Builder")
 
 	ping := "/api/w/builder/builder/ping"
+	own := "/api/w/" + e.target.Name + "/builder/ping"
 	dev := e.login("builder", "dev", "pw")
 	intern := e.login("builder", "intern", "pw")
 	bob := e.login(e.target.Name, "bob", "pw")
@@ -27,6 +28,8 @@ func TestBuilderRoutesGuarded(t *testing.T) {
 	}{
 		{"no cookie", func() int { return e.do("GET", ping, "", nil).StatusCode }, 401},
 		{"other workspace session", func() int { return e.do("GET", ping, "", bob).StatusCode }, 401},
+		{"other workspace, own path", func() int { return e.do("GET", own, "", bob).StatusCode }, 401},
+		{"builder session, other path", func() int { return e.do("GET", own, "", dev).StatusCode }, 401},
 		{"without Builder", func() int { return e.do("GET", ping, "", intern).StatusCode }, 403},
 		{"no CSRF header", func() int { return e.doNoCSRF("GET", ping, "", dev).StatusCode }, 403},
 		{"builder user", func() int { return e.do("GET", ping, "", dev).StatusCode }, 200},
