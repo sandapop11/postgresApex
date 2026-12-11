@@ -9,8 +9,8 @@ export interface DevReloadOptions {
 }
 
 /**
- * Hot reload for `apx dev`: listens on /api/dev/events (SSE). On `reload` the page and nav queries are
- * invalidated, so the open page re-renders from fresh metadata without a full window reload. On an `error`
+ * Hot reload for `apx dev`: listens on /api/dev/events (SSE). On `reload` the page and nav queries of the
+ * event's app are invalidated, so the open page re-renders from fresh metadata without a full window reload. On an `error`
  * event (the YAML import failed) the message is shown and nothing reloads. Returns a stop function.
  */
 export function startDevReload(qc: QueryClient, { immediate, onError }: DevReloadOptions): () => void {
@@ -21,9 +21,17 @@ export function startDevReload(qc: QueryClient, { immediate, onError }: DevReloa
     if (es) return
     unsubscribe?.()
     es = new EventSource('/api/dev/events')
-    es.addEventListener('reload', () => {
-      void qc.invalidateQueries({ queryKey: ['page'] })
-      void qc.invalidateQueries({ queryKey: ['nav'] })
+    es.addEventListener('reload', (e) => {
+      // The event data is the reloaded app's id. Page keys are ['page', ws, app, ...] and nav keys ['nav', ws, app],
+      // so only that app's queries are refetched (the builder app must survive a reload of the app being edited).
+      // Without a numeric id, everything is invalidated.
+      const id = e instanceof MessageEvent && typeof e.data === 'string' ? e.data.trim() : ''
+      const only = /^\d+$/.test(id)
+      for (const kind of ['page', 'nav']) {
+        void qc.invalidateQueries({
+          predicate: (q) => q.queryKey[0] === kind && (!only || String(q.queryKey[2]) === id),
+        })
+      }
     })
     // Named server events arrive as MessageEvents; a plain Event is a connection error (EventSource retries).
     es.addEventListener('error', (e) => {

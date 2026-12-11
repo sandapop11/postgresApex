@@ -29,11 +29,12 @@ afterEach(() => { vi.unstubAllGlobals(); onError.mockReset() })
 it('connects at once in dev builds and invalidates page and nav queries on reload', async () => {
   const stop = startDevReload(qc, { immediate: true, onError })
   expect(FakeEventSource.all.map((s) => s.url)).toEqual(['/api/dev/events'])
-  const spy = vi.spyOn(qc, 'invalidateQueries')
+  qc.setQueryData(['page', 'demo', '100', '1', ''], {})
+  qc.setQueryData(['nav', 'demo', '100'], {})
+  const invalidated = () => ['page', 'nav'].filter((k) => qc.getQueryCache().findAll({ queryKey: [k] }).every((q) => q.state.isInvalidated))
+  expect(invalidated()).toEqual([])
   FakeEventSource.all[0].emit('reload', '100')
-  const keys = spy.mock.calls.map(([f]) => f?.queryKey?.[0])
-  expect(keys).toContain('page')
-  expect(keys).toContain('nav')
+  expect(invalidated()).toEqual(['page', 'nav'])
   stop()
   expect(FakeEventSource.all[0].closed).toBe(true)
 })
@@ -54,4 +55,24 @@ it('in production builds waits for /me to say the server streams dev events', ()
   qc.setQueryData(['me', 'demo'], { username: 'a', workspace: 'demo', permissions: [], dev_events: true })
   qc.setQueryData(['me', 'other'], { username: 'a', workspace: 'other', permissions: [], dev_events: true })
   expect(FakeEventSource.all).toHaveLength(1) // once only
+})
+
+it('devReload invalidates only the event\'s app', () => {
+  startDevReload(qc, { immediate: true, onError })
+  const keys = [
+    ['page', 'demo', '100', '1', ''], ['nav', 'demo', '100'],
+    ['page', 'builder', '999999', '2', 'P2_PAGE=1'], ['nav', 'builder', '999999'],
+  ]
+  for (const k of keys) qc.setQueryData(k, {})
+  const stale = () => keys.filter((k) => qc.getQueryState(k)?.isInvalidated).map((k) => k.join('/'))
+  FakeEventSource.all[0].emit('reload', '100')
+  expect(stale()).toEqual(['page/demo/100/1/', 'nav/demo/100'])
+})
+
+it('devReload invalidates every app when the event carries no app id', () => {
+  startDevReload(qc, { immediate: true, onError })
+  const keys = [['page', 'demo', '100', '1', ''], ['nav', 'builder', '999999']]
+  for (const k of keys) qc.setQueryData(k, {})
+  FakeEventSource.all[0].emit('reload')
+  expect(keys.every((k) => qc.getQueryState(k)?.isInvalidated)).toBe(true)
 })

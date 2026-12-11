@@ -1,5 +1,6 @@
 // Importing this module registers every built-in region type.
 import { registerRegion } from '../render/registry'
+import { lazyRegion } from '../builder/lazy'
 import { BreadcrumbRegion } from './BreadcrumbRegion'
 import { ChartRegion } from './ChartRegion'
 import { FormRegion } from './FormRegion'
@@ -15,3 +16,6 @@ registerRegion('report', ReportRegion)
 registerRegion('grid', GridRegion)
 registerRegion('chart', ChartRegion)
 registerRegion('json_form', JsonFormRegion)
+
+// Builder regions load on first use (see src/builder).
+registerRegion('builder_page_list', lazyRegion(() => import('../builder/PageListRegion')))
