@@ -103,6 +103,13 @@ func TestValidateDoesNotExecute(t *testing.T) {
 			t.Fatalf("%s: %v", sql, out)
 		}
 	}
+	// multi-statement text is refused; explain analyze and call must not run
+	if out := s.validate("select 1; delete from t"); out["ok"] != false {
+		t.Fatalf("multi-statement: %v", out)
+	}
+	s.validate("explain analyze delete from t")
+	s.e.exec("set role " + s.e.target.Schema + `; create procedure add_row() language sql as 'insert into t values (9, 1, ''p'')'; reset role`)
+	s.validate("call add_row()")
 	var n int
 	if err := s.e.tdb.Admin.QueryRow(context.Background(), "select count(*) from "+s.e.target.Schema+".t").Scan(&n); err != nil {
 		t.Fatal(err)
@@ -118,6 +125,23 @@ func TestValidateTxIsReadOnly(t *testing.T) {
 	err := s.e.api.ReadOnlyProbe(context.Background(), "dev", "insert into t values (3, 1, 'w')")
 	if err == nil || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("insert in validation tx: %v", err)
+	}
+}
+
+// position is 1-based, in characters of the user's SQL (not the translated
+// $n text).
+func TestValidateErrorPosition(t *testing.T) {
+	s := schemaSession(t)
+	for _, sql := range []string{
+		"select id from t where id = :P1_ID and nope = 1",
+		"select id from t where :P1_ID is null and nope = 1", // bind typed as $1::text
+		"select 'é€' as x, :A, :A from t where nope = 1",
+	} {
+		want := float64(len([]rune(sql[:strings.Index(sql, "nope")])) + 1)
+		out := s.validate(sql)
+		if out["ok"] != false || out["position"] != want {
+			t.Errorf("%q: %v, want position %v", sql, out, want)
+		}
 	}
 }
 

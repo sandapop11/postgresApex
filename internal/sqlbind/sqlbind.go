@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Translate replaces :NAME binds with $n. Repeated names reuse the same $n.
@@ -17,6 +18,17 @@ func Translate(sql string) (out string, names []string, err error) {
 
 // translate is Translate with binds named in text emitted as $n::text.
 func translate(sql string, text map[string]bool) (out string, names []string, err error) {
+	out, names, _, err = translateSpans(sql, text)
+	return out, names, err
+}
+
+// bindSpan records where one :NAME bind of the source went in the output:
+// byte ranges [srcStart,srcEnd) of the source and [outStart,outEnd) of the
+// translated SQL.
+type bindSpan struct{ srcStart, srcEnd, outStart, outEnd int }
+
+// translateSpans is translate that also reports the bind replacement spans.
+func translateSpans(sql string, text map[string]bool) (out string, names []string, spans []bindSpan, err error) {
 	var b strings.Builder
 	b.Grow(len(sql) + 8)
 	index := map[string]int{}
@@ -30,14 +42,14 @@ func translate(sql string, text map[string]bool) (out string, names []string, er
 			escapes := i > 0 && (sql[i-1] == 'E' || sql[i-1] == 'e') && (i < 2 || !isIdent(sql[i-2]))
 			j, ok := skipQuoted(sql, i, '\'', escapes)
 			if !ok {
-				return "", nil, errors.New("unterminated string literal")
+				return "", nil, nil, errors.New("unterminated string literal")
 			}
 			b.WriteString(sql[i:j])
 			i = j
 		case c == '"':
 			j, ok := skipQuoted(sql, i, '"', false)
 			if !ok {
-				return "", nil, errors.New("unterminated quoted identifier")
+				return "", nil, nil, errors.New("unterminated quoted identifier")
 			}
 			b.WriteString(sql[i:j])
 			i = j
@@ -51,7 +63,7 @@ func translate(sql string, text map[string]bool) (out string, names []string, er
 		case c == '/' && i+1 < n && sql[i+1] == '*':
 			j := strings.Index(sql[i+2:], "*/")
 			if j < 0 {
-				return "", nil, errors.New("unterminated block comment")
+				return "", nil, nil, errors.New("unterminated block comment")
 			}
 			end := i + 2 + j + 2
 			b.WriteString(sql[i:end])
@@ -60,7 +72,7 @@ func translate(sql string, text map[string]bool) (out string, names []string, er
 			if tag, ok := dollarTag(sql, i); ok {
 				j := strings.Index(sql[i+len(tag):], tag)
 				if j < 0 {
-					return "", nil, errors.New("unterminated dollar-quoted string")
+					return "", nil, nil, errors.New("unterminated dollar-quoted string")
 				}
 				end := i + len(tag) + j + len(tag)
 				b.WriteString(sql[i:end])
@@ -84,17 +96,19 @@ func translate(sql string, text map[string]bool) (out string, names []string, er
 				pos = len(names)
 				index[name] = pos
 			}
+			outStart := b.Len()
 			b.WriteString("$" + strconv.Itoa(pos))
 			if text[name] {
 				b.WriteString("::text")
 			}
+			spans = append(spans, bindSpan{i, j, outStart, b.Len()})
 			i = j
 		default:
 			b.WriteByte(c)
 			i++
 		}
 	}
-	return b.String(), names, nil
+	return b.String(), names, spans, nil
 }
 
 // Args resolves names to query arguments. Missing or empty values become
@@ -157,4 +171,41 @@ func isIdent(c byte) bool {
 
 func isBindChar(c byte) bool {
 	return isIdent(c) || c == '$' || c == '#'
+}
+
+// Probed is the result of Probe: the translated SQL, its bind names, and the
+// means to map positions in the translated SQL back to the source.
+type Probed struct {
+	SQL   string
+	Names []string
+	src   string
+	spans []bindSpan
+}
+
+// SourcePos maps pos, a 1-based character position in p.SQL (as Postgres
+// reports error positions), to the 1-based character (rune) position in the
+// source SQL. A position inside a rewritten bind maps to the start of that
+// bind's :NAME. pos <= 0 is returned unchanged.
+func (p *Probed) SourcePos(pos int) int {
+	if pos <= 0 {
+		return pos
+	}
+	// 1-based character position -> byte offset in the translated SQL.
+	off := 0
+	for n := 1; n < pos && off < len(p.SQL); n++ {
+		_, size := utf8.DecodeRuneInString(p.SQL[off:])
+		off += size
+	}
+	delta := 0
+	for _, sp := range p.spans {
+		if off >= sp.outEnd {
+			delta += (sp.srcEnd - sp.srcStart) - (sp.outEnd - sp.outStart)
+			continue
+		}
+		if off >= sp.outStart {
+			return utf8.RuneCountInString(p.src[:sp.srcStart]) + 1
+		}
+		break
+	}
+	return utf8.RuneCountInString(p.src[:min(off+delta, len(p.src))]) + 1
 }

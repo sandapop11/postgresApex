@@ -155,7 +155,8 @@ type validateColumn struct {
 }
 
 // postValidate checks that sql parses and plans against the target schema as
-// the workspace role. It only Parses/Describes (never executes) inside a
+// the workspace role. Error positions are 1-based, in characters (runes) of
+// the submitted SQL. It only Parses/Describes (never executes) inside a
 // read-only transaction that is rolled back.
 func (a *API) postValidate(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	var req struct {
@@ -171,18 +172,21 @@ func (a *API) postValidate(w http.ResponseWriter, r *http.Request, sess *auth.Se
 	cols := []validateColumn{}
 	binds := []string{}
 	var perr error
+	var probed *sqlbind.Probed
 	err := a.readOnlyTx(r.Context(), sess.Username, func(tx pgx.Tx, schema string) error {
-		sql, names, err := sqlbind.Prepare(r.Context(), tx, schema, req.SQL)
+		// Probe, not Prepare: user text must not enter Prepare's global cache.
+		var err error
+		probed, err = sqlbind.Probe(r.Context(), tx, req.SQL)
 		if err != nil {
 			perr = err
 			return nil
 		}
-		sd, err := tx.Conn().PgConn().Prepare(r.Context(), "", sql, nil)
+		sd, err := tx.Conn().PgConn().Prepare(r.Context(), "", probed.SQL, nil)
 		if err != nil {
 			perr = err
 			return nil
 		}
-		binds = append(binds, names...)
+		binds = append(binds, probed.Names...)
 		m := tx.Conn().TypeMap()
 		for _, f := range sd.Fields {
 			cols = append(cols, validateColumn{f.Name, typeName(m, f.DataTypeOID)})
@@ -196,13 +200,22 @@ func (a *API) postValidate(w http.ResponseWriter, r *http.Request, sess *auth.Se
 	if perr != nil {
 		var pe *pgconn.PgError
 		if errors.As(perr, &pe) {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": pe.Message, "position": pe.Position})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": pe.Message, "position": sourcePos(probed, int(pe.Position))})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": perr.Error(), "position": 0})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "columns": cols, "binds": binds})
+}
+
+// sourcePos maps a Postgres error position (1-based characters of the
+// translated SQL) to the 1-based character (rune) position in the user's SQL.
+func sourcePos(p *sqlbind.Probed, pos int) int {
+	if p == nil {
+		return pos
+	}
+	return p.SourcePos(pos)
 }
 
 func typeName(m *pgtype.Map, oid uint32) string {
