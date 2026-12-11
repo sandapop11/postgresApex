@@ -1,0 +1,2 @@
+# Golden files and test fixtures are compared byte for byte (or hashed): keep them LF on every checkout.
+internal/*/testdata/** text eol=lf
