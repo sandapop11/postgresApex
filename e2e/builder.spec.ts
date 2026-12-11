@@ -259,3 +259,36 @@ test('hand edit while designer is open gives a conflict', async ({ page }) => {
   await expect(saveButton(page)).toBeDisabled()
   await expect(page.getByTestId('region-summary')).not.toContainText('Summary (designer)')
 })
+
+test('unsaved designer edits: Back, nav links and logout ask first', async ({ page }) => {
+  await builderLogin(page)
+  // Open the designer inside the app (an in-app navigation), so Back stays in the single-page app.
+  await page.getByRole('row', { name: /order-detail/ }).getByRole('button', { name: 'Open' }).click()
+  await expect(designerHeading(page)).toBeVisible()
+  await page.getByTestId('region-summary').click({ position: { x: 8, y: 8 } })
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Unsaved title')
+  await page.getByRole('textbox', { name: 'Title', exact: true }).press('Enter')
+  await expect(saveButton(page)).toHaveText('Save *')
+  const designer = page.url()
+  const ask = page.getByRole('dialog', { name: 'Please confirm' })
+
+  await page.evaluate(() => window.history.back())
+  await expect(ask).toContainText('unsaved changes')
+  await expect(page).toHaveURL(designer) // the address bar is put back while the user decides
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toBeHidden()
+  await expect(saveButton(page)).toHaveText('Save *')
+
+  await page.getByRole('link', { name: 'LOVs' }).click()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page).toHaveURL(designer)
+  await expect(page.getByTestId('region-summary')).toContainText('Unsaved title')
+
+  await page.evaluate(() => window.history.back())
+  await ask.getByRole('button', { name: 'OK' }).click()
+  await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/1$`))
+  await expect(page.getByRole('heading', { name: 'Pages', level: 1 })).toBeVisible()
+  expect(fs.readFileSync(pageFile('p00003-order-detail.yaml'), 'utf8')).not.toContain('Unsaved title')
+})
