@@ -19,12 +19,19 @@ export type DesignerAction =
   | { type: 'select'; sel: Sel | null }
   | { type: 'add'; kind: Exclude<Kind, 'page'>; componentType: string; regionId?: string; index?: number }
   | { type: 'move'; kind: 'region' | 'item' | 'button'; id: string; regionId: string; index: number }
+  | { type: 'reorder'; kind: OrderedKind; id: string; delta: -1 | 1 }
   | { type: 'update'; sel: Sel; patch: Record<string, unknown> }
   | { type: 'remove'; sel: Sel }
   | { type: 'undo' }
   | { type: 'redo' }
 
 const HISTORY_CAP = 100
+
+/** Kinds without a place on the canvas whose order (seq) is their execution order. */
+export type OrderedKind = 'process' | 'validation' | 'computation' | 'da'
+/** The run group a component's seq orders it in: processes and computations run per point. */
+export const orderGroup = (k: OrderedKind, c: object): string =>
+  k === 'process' || k === 'computation' ? String((c as { point?: unknown }).point ?? '') : ''
 
 type CollKey = 'regions' | 'items' | 'buttons' | 'processes' | 'validations' | 'computations' | 'dynamic_actions'
 type Comp = { seq?: number } & Record<string, unknown>
@@ -210,6 +217,21 @@ export function designerReducer(s: DesignerState, a: DesignerAction): DesignerSt
       if (a.kind === 'region' && regionTree(s.page, a.id).has(a.regionId)) return s
       const moved = { ...comp, [parentField(a.kind)!]: a.regionId }
       return edit(s, place(s.page, a.kind, moved, a.index))
+    }
+    case 'reorder': {
+      // Swap with the neighbour in the component's run group, then renumber that group 10, 20, ...
+      const all = list(s.page, a.kind)
+      const comp = all.find((c) => getId(c, a.kind) === a.id)
+      if (!comp) return s
+      const group = all.filter((c) => orderGroup(a.kind, c) === orderGroup(a.kind, comp)).sort(bySeq)
+      const i = group.indexOf(comp)
+      const j = i + a.delta
+      if (j < 0 || j >= group.length) return s
+      const swapped = [...group]
+      swapped[i] = group[j]
+      swapped[j] = group[i]
+      const re = renumber(swapped)
+      return edit(s, withList(s.page, a.kind, all.map((c) => re.get(c) ?? c)))
     }
     case 'update': {
       const { sel, patch } = a

@@ -303,3 +303,60 @@ describe('designerReducer', () => {
     expect(s.past).toEqual([])
   })
 })
+
+describe('reorder (processes, validations, computations, dynamic actions)', () => {
+  const page = (): Page => ({
+    no: 3,
+    processes: [
+      { static_id: 'fetch', seq: 10, point: 'load', type: 'form_fetch' },
+      { static_id: 'dml', seq: 10, point: 'submit', type: 'form_dml' },
+      { static_id: 'close', seq: 20, point: 'submit', type: 'close_dialog' },
+      { static_id: 'late', seq: 30, point: 'submit', type: 'sql' },
+    ],
+    validations: [
+      { static_id: 'v1', seq: 5, type: 'required' },
+      { static_id: 'v2', seq: 7, type: 'required' },
+    ],
+    computations: [
+      { static_id: 'c1', seq: 10, item_name: 'X', point: 'load', type: 'static' },
+      { static_id: 'c2', seq: 20, item_name: 'X', point: 'submit', type: 'static' },
+    ],
+    dynamic_actions: [
+      { static_id: 'd1', seq: 10, event: 'load', selector: { type: 'page' } },
+      { static_id: 'd2', seq: 20, event: 'load', selector: { type: 'page' } },
+    ],
+  })
+  const seqs = (l: { static_id: string; seq?: number }[] | undefined) => Object.fromEntries((l ?? []).map((x) => [x.static_id, x.seq]))
+
+  it('moves a process up among the processes of its point and renumbers them 10, 20, ...', () => {
+    const s = designerReducer(initialDesigner(page(), 'h'), { type: 'reorder', kind: 'process', id: 'late', delta: -1 })
+    expect(seqs(s.page.processes)).toEqual({ fetch: 10, dml: 10, late: 20, close: 30 })
+    expect(s.dirty).toBe(true)
+    expect(s.past).toHaveLength(1)
+  })
+
+  it('does not move past the first or last of its group (other points do not count)', () => {
+    const s0 = initialDesigner(page(), 'h')
+    expect(designerReducer(s0, { type: 'reorder', kind: 'process', id: 'dml', delta: -1 })).toBe(s0)
+    expect(designerReducer(s0, { type: 'reorder', kind: 'process', id: 'fetch', delta: 1 })).toBe(s0)
+    expect(designerReducer(s0, { type: 'reorder', kind: 'computation', id: 'c1', delta: 1 })).toBe(s0)
+    expect(designerReducer(s0, { type: 'reorder', kind: 'process', id: 'nope', delta: 1 })).toBe(s0)
+  })
+
+  it('reorders validations and dynamic actions', () => {
+    let s = designerReducer(initialDesigner(page(), 'h'), { type: 'reorder', kind: 'validation', id: 'v1', delta: 1 })
+    expect(seqs(s.page.validations)).toEqual({ v2: 10, v1: 20 })
+    s = designerReducer(s, { type: 'reorder', kind: 'da', id: 'd2', delta: -1 })
+    expect(seqs(s.page.dynamic_actions)).toEqual({ d2: 10, d1: 20 })
+  })
+
+  it('a process added from the palette can be moved before close_dialog', () => {
+    let s = designerReducer(initialDesigner(page(), 'h'), { type: 'add', kind: 'process', componentType: 'sql' })
+    const id = s.selected!.id
+    const order = () => [...(s.page.processes ?? [])].filter((p) => p.point === 'submit').sort((a, b) => a.seq! - b.seq!).map((p) => p.static_id)
+    expect(order().at(-1)).toBe(id)
+    s = designerReducer(s, { type: 'reorder', kind: 'process', id, delta: -1 })
+    s = designerReducer(s, { type: 'reorder', kind: 'process', id, delta: -1 })
+    expect(order()).toEqual(['dml', id, 'close', 'late'])
+  })
+})
