@@ -1,0 +1,27 @@
+no: 7
+alias: craftsman-form
+title: Craftsman
+mode: modal
+parent_page: 6
+regions:
+  - static_id: form
+    type: form
+    title: Craftsman
+    settings: {table: craftsman, pk_column: id}
+items:
+  - {name: P7_ID, type: hidden, region_static_id: form, source_type: column, source: id}
+  - {name: P7_NAME, type: text, label: Name, required: true, region_static_id: form, source_type: column, source: name}
+  - {name: P7_ACTIVE, type: radio, label: Active, lov_name: yes_no, default_value: "t", region_static_id: form, source_type: column, source: active}
+buttons:
+  - {static_id: CREATE, label: Create, hot: true, condition: {type: item_null, value: P7_ID}}
+  - {static_id: SAVE, label: Save, hot: true, condition: {type: item_not_null, value: P7_ID}}
+validations:
+  - {static_id: name_required, item_name: P7_NAME, type: required, message: Name is required}
+processes:
+  - {static_id: fetch, point: load, type: form_fetch, settings: {table: craftsman, pk_column: id, pk_item: P7_ID}}
+  - static_id: dml
+    point: submit
+    type: form_dml
+    settings: {table: craftsman, pk_column: id, pk_item: P7_ID, create_button: CREATE, save_button: SAVE}
+    success_message: Craftsman saved
+  - {static_id: close, point: submit, type: close_dialog}

@@ -1,0 +1,23 @@
+no: 6
+alias: craftsmen
+title: Craftsmen
+parent_page: 1
+regions:
+  - static_id: craftsmen
+    type: grid
+    title: Craftsmen
+    source_type: sql
+    source: select id, name, active from craftsman order by name
+    settings: {page_size: 25, export: true}
+    columns:
+      - {name: id, heading: "#", link: {page: 7, items: {P7_ID: "#id#"}}}
+      - {name: name, heading: Name}
+      - {name: active, heading: Active, format: badge}
+buttons:
+  - {static_id: NEW, label: New craftsman, action: redirect, hot: true, target: {page: 7, clear_cache: true}}
+dynamic_actions:
+  - static_id: refresh_after_dialog
+    event: dialog_closed
+    selector: {type: page}
+    actions:
+      - {action: refresh, settings: {regions: [craftsmen]}}

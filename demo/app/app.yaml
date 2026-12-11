@@ -7,10 +7,16 @@ auth_key: Order_View
 nav:
   - {static_id: home, label: Home, icon: home, target: {page: 1}}
   - {static_id: orders, label: Orders, icon: list, target: {page: 2}}
+  - {static_id: craftsmen, label: Craftsmen, icon: users, target: {page: 6}}
 lovs:
   customers:
     type: sql
     sql: select name || ' (' || coalesce(phone, '-') || ')' as d, id as r from customer
+  yes_no:
+    type: static
+    static_values:
+      - {display: "Yes", return: "t"}
+      - {display: "No", return: "f"}
   jewelry_types:
     type: sql
     sql: select name, id from jewelry_type
