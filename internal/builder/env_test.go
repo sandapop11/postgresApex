@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"apx/internal/appdir"
@@ -19,6 +20,7 @@ import (
 	"apx/internal/meta"
 	"apx/internal/runtime"
 	"apx/internal/workspace"
+	"apx/internal/yamlio"
 )
 
 // Tests in this package must not use t.Parallel: Bootstrap creates the real
@@ -42,7 +44,18 @@ type env struct {
 	dir    *appdir.Dir
 	appDir string // temp copy of the app dir; dir.Path
 	target workspace.Workspace
-	appID  int
+	appID  int // set once from the initial import; never written afterwards
+
+	mu   sync.Mutex
+	errs []error // appdir OnError reports; see importErrors
+}
+
+// importErrors returns the errors appdir reported through OnError so far.
+// Tests that trigger failures on purpose inspect this instead of failing.
+func (e *env) importErrors() []error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]error(nil), e.errs...)
 }
 
 type envOpts struct {
@@ -76,15 +89,24 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, tdb: tdb, auth: auth.NewService(tdb.Gateway, tdb.WS), appDir: appDir, target: target}
+	cache := meta.NewCache(tdb.Gateway)
 	e.dir = &appdir.Dir{Path: appDir, Workspace: target.Name, Admin: tdb.Admin,
-		OnImport: func(id int) { e.appID = id },
-		OnError:  func(err error) { t.Errorf("import: %v", err) },
+		OnImport: cache.Invalidate,
+		OnError: func(err error) {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			e.errs = append(e.errs, err)
+		},
 	}
 	if err := e.dir.Reimport(ctx); err != nil {
 		t.Fatal(err)
 	}
+	initial, err := yamlio.ReadDir(appDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.appID = initial.ID
 
-	cache := meta.NewCache(tdb.Gateway)
 	deps := httpapi.Deps{
 		Auth:   e.auth,
 		Cache:  cache,

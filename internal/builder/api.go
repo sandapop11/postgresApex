@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"apx/internal/appdir"
 	"apx/internal/auth"
@@ -36,7 +37,22 @@ func New(dir *appdir.Dir, gateway *pgxpool.Pool, ws *wstx.Pools) *API {
 
 // Mount registers every builder route as "<METHOD> /api/w/{ws}/builder/<path>".
 func (a *API) Mount(mux *http.ServeMux, guard func(h func(http.ResponseWriter, *http.Request, *auth.Session)) http.HandlerFunc) {
-	mux.HandleFunc("GET /api/w/{ws}/builder/ping", guard(a.ping))
+	const base = "/api/w/{ws}/builder/"
+	for pattern, h := range map[string]func(http.ResponseWriter, *http.Request, *auth.Session){
+		"GET ping":                 a.ping,
+		"GET app":                  a.getApp,
+		"GET page/{no}":            a.getPage,
+		"PUT page/{no}":            a.putPage,
+		"DELETE page/{no}":         a.deletePage,
+		"GET page/{no}/references": a.getReferences,
+		"PUT app/lovs":             a.putLOVs,
+		"PUT app/nav":              a.putNav,
+		"GET file":                 a.getFile,
+		"PUT file":                 a.putFile,
+	} {
+		method, path, _ := strings.Cut(pattern, " ")
+		mux.HandleFunc(method+" "+base+path, guard(h))
+	}
 }
 
 func (a *API) ping(w http.ResponseWriter, _ *http.Request, _ *auth.Session) {
