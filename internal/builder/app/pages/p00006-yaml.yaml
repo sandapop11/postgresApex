@@ -1,0 +1,10 @@
+no: 6
+alias: yaml
+title: YAML
+mode: modal
+auth_key: Builder
+regions:
+  - static_id: yaml
+    type: builder_yaml_editor
+items:
+  - {name: P6_PATH, type: hidden}

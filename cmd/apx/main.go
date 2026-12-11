@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"apx/internal/auth"
+	"apx/internal/builder"
 	"apx/internal/config"
 	"apx/internal/db"
 	"apx/internal/files"
@@ -242,10 +243,14 @@ func ensureGroup(ctx context.Context, tx pgx.Tx, ws, group string) (int64, error
 	return gid, err
 }
 
-// serve runs the HTTP server. devSetup, if not nil (apx dev), is called
-// with the metadata cache and returns the dev event hub to serve; its error
-// stops serve.
-func serve(ctx context.Context, cfg config.Config, devSetup func(*meta.Cache) (*httpapi.DevEvents, error)) error {
+// devSetupFunc is called by serve in dev mode with the metadata cache, the
+// gateway pool and the workspace pools. It returns the dev event hub and the
+// builder API to serve; its error stops serve.
+type devSetupFunc func(cache *meta.Cache, gateway *pgxpool.Pool, ws *wstx.Pools) (*httpapi.DevEvents, *builder.API, error)
+
+// serve runs the HTTP server. devSetup, if not nil (apx dev), adds the dev
+// event stream and the builder API; nil is production behaviour.
+func serve(ctx context.Context, cfg config.Config, devSetup devSetupFunc) error {
 	dsn := need(cfg.DSN, "APX_DSN")
 	if cfg.WorkspaceSecret == "" {
 		return errors.New("APX_WORKSPACE_SECRET (or APX_GATEWAY_PASSWORD) must be set")
@@ -274,8 +279,9 @@ func serve(ctx context.Context, cfg config.Config, devSetup func(*meta.Cache) (*
 	}()
 
 	var events *httpapi.DevEvents
+	var bld *builder.API
 	if devSetup != nil {
-		if events, err = devSetup(cache); err != nil {
+		if events, bld, err = devSetup(cache, pool, ws); err != nil {
 			return err
 		}
 	}
@@ -287,6 +293,7 @@ func serve(ctx context.Context, cfg config.Config, devSetup func(*meta.Cache) (*
 		Web:       webFS(),
 		Dev:       cfg.Dev,
 		DevEvents: events,
+		Builder:   bld,
 	})
 	srv := &http.Server{
 		Addr:              cfg.Listen,

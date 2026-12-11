@@ -1,0 +1,7 @@
+no: 3
+alias: lovs
+title: LOVs
+auth_key: Builder
+regions:
+  - static_id: lovs
+    type: builder_lov_editor

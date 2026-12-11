@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -11,9 +12,11 @@ import (
 	"time"
 
 	"apx/internal/appdir"
+	"apx/internal/builder"
 	"apx/internal/config"
 	"apx/internal/httpapi"
 	"apx/internal/meta"
+	"apx/internal/wstx"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -43,7 +46,14 @@ func dev(ctx context.Context, cfg config.Config, ws, dir string) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	return serve(ctx, cfg, func(cache *meta.Cache) (*httpapi.DevEvents, error) {
+	if cfg.WorkspaceSecret == "" {
+		return errors.New("APX_WORKSPACE_SECRET (or APX_GATEWAY_PASSWORD) must be set")
+	}
+	// The builder app ships in the binary: (re)import it on every start.
+	if err := builder.Bootstrap(ctx, admin, cfg.WorkspaceSecret); err != nil {
+		return err
+	}
+	return serve(ctx, cfg, func(cache *meta.Cache, gateway *pgxpool.Pool, wsPools *wstx.Pools) (*httpapi.DevEvents, *builder.API, error) {
 		events := httpapi.NewDevEvents()
 		d := &appdir.Dir{
 			Path: dir, Workspace: ws, Admin: admin,
@@ -60,9 +70,9 @@ func dev(ctx context.Context, cfg config.Config, ws, dir string) error {
 		reimport := func() { _ = d.Reimport(ctx) }
 		reimport()
 		if err := startWatch(ctx, dir, devDebounce, reimport); err != nil {
-			return nil, fmt.Errorf("watch %s: %w", dir, err)
+			return nil, nil, fmt.Errorf("watch %s: %w", dir, err)
 		}
-		return events, nil
+		return events, builder.New(d, gateway, wsPools), nil
 	})
 }
 

@@ -1,0 +1,8 @@
+no: 5
+alias: create-page
+title: Create page
+mode: modal
+auth_key: Builder
+regions:
+  - static_id: create
+    type: builder_create_page

@@ -1,0 +1,8 @@
+id: 999999
+alias: builder
+name: APX Builder
+home_page: 1
+nav:
+  - {static_id: pages, label: Pages, seq: 10, target: {page: 1}, auth_key: Builder}
+  - {static_id: lovs, label: LOVs, seq: 20, target: {page: 3}, auth_key: Builder}
+  - {static_id: navigation, label: Navigation, seq: 30, target: {page: 4}, auth_key: Builder}

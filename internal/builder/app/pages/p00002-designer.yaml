@@ -1,0 +1,9 @@
+no: 2
+alias: designer
+title: Page Designer
+auth_key: Builder
+regions:
+  - static_id: designer
+    type: builder_page_designer
+items:
+  - {name: P2_PAGE, type: hidden}

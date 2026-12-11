@@ -101,6 +101,23 @@ opens that app's home page (`home_page` in `app.yaml`).
 `npm --prefix web run dev` starts the Vite dev server, which proxies `/api` to
 `http://localhost:8080`.
 
+### The builder
+
+`apx dev` also provisions the visual builder: a reserved workspace `builder`
+with the APX Builder app (id 999999, embedded in the binary and re-imported on
+every start). `apx serve` never does this; a `builder` workspace in a
+production database is inert and has no builder routes. To use it, start
+`apx dev`, then create a developer and grant the `Builder` permission:
+
+```text
+apx user add builder alice developers     (password read from stdin)
+apx group grant builder developers Builder
+```
+
+Open <http://localhost:8080/w/builder/login> and sign in as that user. The
+builder edits the app directory given to `apx dev`. Its session is separate
+from your sessions in other workspaces.
+
 Other commands:
 
 ```text

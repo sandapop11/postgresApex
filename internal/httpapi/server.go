@@ -9,9 +9,11 @@ import (
 	"strconv"
 
 	"apx/internal/auth"
+	"apx/internal/builder"
 	"apx/internal/files"
 	"apx/internal/meta"
 	"apx/internal/runtime"
+	"apx/internal/yamlio"
 )
 
 const cookieName = "apx_session"
@@ -26,6 +28,8 @@ type Deps struct {
 	Dev    bool
 	// DevEvents, with Dev, serves GET /api/dev/events (hot reload, `apx dev`).
 	DevEvents *DevEvents
+	// Builder, with Dev, mounts the builder API (`apx dev` only).
+	Builder *builder.API
 }
 
 type server struct {
@@ -59,6 +63,9 @@ func (s *server) routes() {
 	// no custom header possible, so they stay exempt from the CSRF header.
 	s.mux.HandleFunc("GET /api/w/{ws}/files/{id}", s.withSession(s.handleFileDownload))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/print/{name}", s.withSession(s.handlePrint))
+	if s.Dev && s.Builder != nil {
+		s.Builder.Mount(s.mux, s.builderGuard)
+	}
 	if s.devEvents() {
 		s.mux.HandleFunc("GET /api/dev/events", s.handleDevEvents)
 	}
@@ -121,6 +128,22 @@ func (s *server) withSession(h sessionHandler) http.HandlerFunc {
 		}
 		h(w, r, sess)
 	}
+}
+
+// builderGuard lets only builder-workspace users holding the Builder
+// permission reach a builder route. It needs the CSRF header on every method.
+func (s *server) builderGuard(h func(http.ResponseWriter, *http.Request, *auth.Session)) http.HandlerFunc {
+	return jsonGET(s.withSession(func(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+		if sess.Workspace != yamlio.BuilderWorkspace {
+			writeError(w, http.StatusUnauthorized, "not logged in", "")
+			return
+		}
+		if !auth.Allowed(sess.Permissions, builder.PermissionKey) {
+			writeError(w, http.StatusForbidden, "builder permission required", "")
+			return
+		}
+		h(w, r, sess)
+	}))
 }
 
 // fail writes err via runtime.UserError.

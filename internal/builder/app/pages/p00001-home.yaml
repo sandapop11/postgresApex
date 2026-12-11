@@ -1,0 +1,7 @@
+no: 1
+alias: home
+title: Pages
+auth_key: Builder
+regions:
+  - static_id: pages
+    type: builder_page_list

@@ -1,0 +1,7 @@
+no: 4
+alias: nav
+title: Navigation
+auth_key: Builder
+regions:
+  - static_id: nav
+    type: builder_nav_editor
