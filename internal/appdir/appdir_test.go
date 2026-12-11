@@ -1,6 +1,7 @@
 package appdir_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -189,5 +190,61 @@ func TestUpdateSerialised(t *testing.T) {
 		if !have["extra"+strconv.Itoa(i)] {
 			t.Fatalf("region extra%d lost", i)
 		}
+	}
+}
+
+func TestUpdateWriteFailureRestoresDB(t *testing.T) {
+	d, tdb, n := setup(t)
+	ctx := context.Background()
+	if err := d.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	orig := dbTitle(t, tdb, 1)
+	before := atomic.LoadInt32(n)
+	err := d.Update(ctx, func(l *yamlio.Loaded) ([]appdir.FileChange, *meta.App, error) {
+		l.App.Pages[1].Title = "Lost"
+		// the parent "component" is a regular file, so the write fails
+		return []appdir.FileChange{{Path: l.PageFiles[1] + "/x.yaml", Data: []byte("x")}}, l.App, nil
+	})
+	if err == nil {
+		t.Fatal("expected write error")
+	}
+	if got := dbTitle(t, tdb, 1); got != orig {
+		t.Fatalf("db title = %q, want %q (restored from disk)", got, orig)
+	}
+	if atomic.LoadInt32(n) != before+1 {
+		t.Fatalf("OnImport not called after restore")
+	}
+	if err := d.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if atomic.LoadInt32(n) != before+1 {
+		t.Fatal("Reimport after restore re-imported")
+	}
+}
+
+func TestReimportGlobMetacharactersInPath(t *testing.T) {
+	d, tdb, n := setup(t)
+	dir := filepath.Join(t.TempDir(), "app[1]")
+	copyTree(t, d.Path, dir)
+	d.Path = dir
+	ctx := context.Background()
+	if err := d.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "pages", "p00001-home.yaml")
+	b, _ := os.ReadFile(file)
+	if err := os.WriteFile(file, bytes.Replace(b, []byte("title: Home"), []byte("title: Edited"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := atomic.LoadInt32(n)
+	if err := d.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if atomic.LoadInt32(n) != before+1 {
+		t.Fatal("hand edit not re-imported")
+	}
+	if got := dbTitle(t, tdb, 1); got != "Edited" {
+		t.Fatalf("db title = %q", got)
 	}
 }

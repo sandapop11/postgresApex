@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -92,6 +93,48 @@ func (d *Dir) Update(ctx context.Context, fn func(l *yamlio.Loaded) ([]FileChang
 	if err := yamlio.ImportApp(ctx, d.Admin, d.Workspace, app); err != nil {
 		return err
 	}
+	if err := applyChanges(changes, targets); err != nil {
+		// The database already holds the new app; bring it back in step
+		// with whatever is on disk.
+		return errors.Join(err, d.restore(ctx))
+	}
+	sum, err := d.digest()
+	if err != nil {
+		return err
+	}
+	d.last = sum
+	if d.OnImport != nil {
+		d.OnImport(app.ID)
+	}
+	return nil
+}
+
+// restore imports what is on disk after a failed write, so the database
+// matches the files again. Callers hold d.mu.
+func (d *Dir) restore(ctx context.Context) error {
+	sum, err := d.digest()
+	var l *yamlio.Loaded
+	if err == nil {
+		l, err = yamlio.ReadFS(os.DirFS(d.Path))
+	}
+	if err == nil {
+		err = yamlio.ImportApp(ctx, d.Admin, d.Workspace, l.App)
+	}
+	if err != nil {
+		if d.OnError != nil {
+			d.OnError(err)
+		}
+		return err
+	}
+	d.last = sum
+	if d.OnImport != nil {
+		d.OnImport(l.App.ID)
+	}
+	return nil
+}
+
+// applyChanges writes all changes, then performs the deletes.
+func applyChanges(changes []FileChange, targets []string) error {
 	for i, c := range changes {
 		if c.Data != nil {
 			if err := writeAtomic(targets[i], c.Data); err != nil {
@@ -105,14 +148,6 @@ func (d *Dir) Update(ctx context.Context, fn func(l *yamlio.Loaded) ([]FileChang
 				return err
 			}
 		}
-	}
-	sum, err := d.digest()
-	if err != nil {
-		return err
-	}
-	d.last = sum
-	if d.OnImport != nil {
-		d.OnImport(app.ID)
 	}
 	return nil
 }
@@ -150,18 +185,16 @@ func (d *Dir) resolve(rel string) (string, error) {
 
 // digest hashes app.yaml and pages/*.yaml (names and bytes, sorted by name).
 func (d *Dir) digest() ([32]byte, error) {
-	files, err := filepath.Glob(filepath.Join(d.Path, "pages", "*.yaml"))
+	fsys := os.DirFS(d.Path)
+	files, err := fs.Glob(fsys, "pages/*.yaml")
 	if err != nil {
 		return [32]byte{}, err
 	}
-	rels := []string{"app.yaml"}
-	for _, f := range files {
-		rels = append(rels, "pages/"+filepath.Base(f))
-	}
+	rels := append([]string{"app.yaml"}, files...)
 	sort.Strings(rels)
 	h := sha256.New()
 	for _, rel := range rels {
-		b, err := os.ReadFile(filepath.Join(d.Path, filepath.FromSlash(rel)))
+		b, err := fs.ReadFile(fsys, rel)
 		if err != nil {
 			return [32]byte{}, err
 		}
