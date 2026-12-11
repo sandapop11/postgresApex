@@ -186,6 +186,7 @@ func ImportDir(ctx context.Context, admin *pgxpool.Pool, workspace, dir string) 
 // ImportApp replaces the whole app inside one transaction. The app row itself
 // is upserted (not deleted) so rows that hang off it, such as customizations,
 // survive a re-import. admin must be able to write apx tables.
+// It normalizes app in place (Normalize) before validating it.
 func ImportApp(ctx context.Context, admin *pgxpool.Pool, workspace string, app *meta.App) error {
 	Normalize(app)
 	if err := Validate(app); err != nil {
