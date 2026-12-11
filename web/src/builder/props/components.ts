@@ -14,7 +14,7 @@ export const buttonCommon: Field[] = [
   f('static_id', 'Static ID', 'text'),
   f('region_static_id', 'Region', 'text'),
   f('label', 'Label', 'text'),
-  f('action', 'Action', 'select', { options: ['submit', 'redirect'] }),
+  f('action', 'Action', 'select', { options: ['submit', 'redirect', 'da'] }),
   f('target', 'Target', 'nav'),
   f('hot', 'Hot', 'bool'),
   f('condition', 'Condition', 'condition'),

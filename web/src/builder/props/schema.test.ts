@@ -29,3 +29,9 @@ it('declares the span/new_row fields and a schema for every kind', () => {
     expect(propertySchemas[k].common.length).toBeGreaterThan(0)
   }
 })
+
+it('pins the button action and computation type options to the DB check constraints', () => {
+  const opts = (k: 'button' | 'computation', key: string) => propertySchemas[k].common.find((x) => x.key === key)!.options
+  expect(opts('button', 'action')).toEqual(['submit', 'redirect', 'da'])
+  expect(opts('computation', 'type')).toEqual(['static', 'sql'])
+})
