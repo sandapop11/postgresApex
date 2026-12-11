@@ -320,3 +320,40 @@ func TestCookiePerWorkspace(t *testing.T) {
 		t.Fatalf("bob after alice logout: %d", res.StatusCode)
 	}
 }
+
+// A browser from before per-workspace cookies may still hold a Path=/
+// apx_session next to the new one: logout ends both sessions and clears both
+// cookies, so the legacy one cannot keep the browser signed in.
+func TestLogoutEndsLegacyRootCookie(t *testing.T) {
+	e := newEnv(t)
+	ws := e.workspaceWithUser("alice", "pw")
+	current := e.login(ws.Name, "alice", "pw")
+	legacy := e.login(ws.Name, "alice", "pw")
+
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/w/"+ws.Name+"/logout", nil)
+	req.Header.Set("X-APX-Request", "1")
+	req.AddCookie(&http.Cookie{Name: "apx_session", Value: current.Value})
+	req.AddCookie(&http.Cookie{Name: "apx_session", Value: legacy.Value})
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("logout status %d", res.StatusCode)
+	}
+	cleared := map[string]bool{}
+	for _, c := range res.Cookies() {
+		if c.Name == "apx_session" && c.MaxAge < 0 {
+			cleared[c.Path] = true
+		}
+	}
+	if !cleared["/api/w/"+ws.Name+"/"] || !cleared["/"] {
+		t.Fatalf("cleared cookie paths %v", cleared)
+	}
+	for name, c := range map[string]*http.Cookie{"current": current, "legacy": legacy} {
+		if res := e.do("GET", "/api/w/"+ws.Name+"/me", "", c, false); res.StatusCode != 401 {
+			t.Fatalf("%s session after logout: %d", name, res.StatusCode)
+		}
+	}
+}

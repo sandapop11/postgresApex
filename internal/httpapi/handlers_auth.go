@@ -47,14 +47,21 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(cookieName); err == nil {
+	// Every apx_session the browser sent: its workspace cookie and, from before
+	// cookies were scoped per workspace, possibly a legacy Path=/ one.
+	for _, c := range r.Cookies() {
+		if c.Name != cookieName {
+			continue
+		}
 		if err := s.Auth.Logout(r.Context(), c.Value); err != nil {
 			s.fail(w, err)
 			return
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: cookiePath(r.PathValue("ws")), MaxAge: -1,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: !s.Dev})
+	for _, path := range []string{cookiePath(r.PathValue("ws")), "/"} {
+		http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: path, MaxAge: -1,
+			HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: !s.Dev})
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
