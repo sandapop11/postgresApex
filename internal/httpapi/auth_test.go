@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -258,5 +259,64 @@ func TestLoginThrottled429(t *testing.T) {
 	res := e.do("POST", "/api/w/"+ws.Name+"/login", `{"username":"alice","password":"pw"}`, nil, false)
 	if res.StatusCode != 429 || res.Header.Get("Retry-After") != "60" {
 		t.Fatalf("throttled login: %d Retry-After=%q", res.StatusCode, res.Header.Get("Retry-After"))
+	}
+}
+
+// The builder and the app preview live in different workspaces but one
+// browser: each login's cookie is scoped to its own workspace path.
+func TestCookiePerWorkspace(t *testing.T) {
+	e := newEnv(t)
+	a := e.workspaceWithUser("alice", "pw")
+	b := e.workspaceWithUser("bob", "pw")
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	send := func(method, path, body string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
+		req.Header.Set("X-APX-Request", "1")
+		req.Header.Set("Content-Type", "application/json")
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		return res
+	}
+	sessionCookie := func(res *http.Response) *http.Cookie {
+		for _, c := range res.Cookies() {
+			if c.Name == "apx_session" {
+				return c
+			}
+		}
+		return nil
+	}
+	for _, c := range []struct{ ws, user string }{{a.Name, "alice"}, {b.Name, "bob"}} {
+		res := send("POST", "/api/w/"+c.ws+"/login", `{"username":"`+c.user+`","password":"pw"}`)
+		if res.StatusCode != 200 {
+			t.Fatalf("login %s: %d", c.user, res.StatusCode)
+		}
+		if ck := sessionCookie(res); ck == nil || ck.Path != "/api/w/"+c.ws+"/" {
+			t.Fatalf("login cookie %+v", ck)
+		}
+	}
+	for _, c := range []struct{ ws, user string }{{a.Name, "alice"}, {b.Name, "bob"}} {
+		res := send("GET", "/api/w/"+c.ws+"/me", "")
+		if res.StatusCode != 200 {
+			t.Fatalf("me %s: %d", c.user, res.StatusCode)
+		}
+		var body struct {
+			Username string `json:"username"`
+		}
+		_ = json.NewDecoder(res.Body).Decode(&body)
+		if body.Username != c.user {
+			t.Fatalf("me in %s: %q, want %s", c.ws, body.Username, c.user)
+		}
+	}
+	res := send("POST", "/api/w/"+a.Name+"/logout", "")
+	if ck := sessionCookie(res); ck == nil || ck.Path != "/api/w/"+a.Name+"/" || ck.MaxAge >= 0 {
+		t.Fatalf("logout cookie %+v", ck)
+	}
+	if res := send("GET", "/api/w/"+b.Name+"/me", ""); res.StatusCode != 200 {
+		t.Fatalf("bob after alice logout: %d", res.StatusCode)
 	}
 }

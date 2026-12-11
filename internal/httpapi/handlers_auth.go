@@ -40,7 +40,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: token, Path: "/",
+		Name: cookieName, Value: token, Path: cookiePath(r.PathValue("ws")),
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: !s.Dev,
 	})
 	s.writeMe(w, r, sess)
@@ -53,7 +53,7 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1,
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: cookiePath(r.PathValue("ws")), MaxAge: -1,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: !s.Dev})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -150,3 +150,7 @@ func clientIP(r *http.Request) netip.Addr {
 	ip, _ := netip.ParseAddr(host)
 	return ip.Unmap()
 }
+
+// cookiePath scopes the session cookie to one workspace so a browser can
+// hold logins for several workspaces (builder and app preview) at once.
+func cookiePath(ws string) string { return "/api/w/" + ws + "/" }
