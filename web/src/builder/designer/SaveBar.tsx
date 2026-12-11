@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type Dispatch } from 'react'
-import { Alert, Button, Group, Modal, Text } from '@mantine/core'
+import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core'
 import { ApiError } from '../../api/client'
+import { confirmDialog } from '../../render/ui'
+import { useUnsavedGuard } from '../../shell/leaveGuard'
+import { ReferenceLines } from '../PageListRegion'
 import { builderApi } from '../api'
 import type { DesignerAction, DesignerState, Sel } from '../state/designer'
-import type { Page } from '../types'
+import type { Page, Reference } from '../types'
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -19,6 +22,15 @@ export function findNamed(page: Page, message: string): Sel | null {
   return null
 }
 
+function renumberMessage(from: number, to: number, refs: Reference[]) {
+  return (
+    <Stack gap={4}>
+      <Text size="sm">Page {from} becomes page {to}. These still point at page {from}; they are not rewritten and will dangle:</Text>
+      <ReferenceLines refs={refs} />
+    </Stack>
+  )
+}
+
 interface SaveOpts {
   no: number
   state: DesignerState
@@ -28,7 +40,11 @@ interface SaveOpts {
   onSaved: (file: string, page: Page) => void
 }
 
-/** Save with the loaded hash; keeps the 409 (stale) and 422/400 (invalid) outcomes; Ctrl/Cmd+S and an unsaved-changes warning. */
+/**
+ * Save with the loaded hash; keeps the 409 (stale) and 422/400 (invalid) outcomes; Ctrl/Cmd+S and an unsaved-changes
+ * warning. A changed page number renumbers the page: when other places reference the old number, they are listed and
+ * the save waits for confirmation (references are never rewritten).
+ */
 export function useSave({ no, state, dispatch, reload, onSaved }: SaveOpts) {
   const [saving, setSaving] = useState(false)
   const [stale, setStale] = useState(false)
@@ -40,6 +56,10 @@ export function useSave({ no, state, dispatch, reload, onSaved }: SaveOpts) {
     setSaving(true)
     setError(null)
     try {
+      if (state.page.no !== no) {
+        const refs = await builderApi.references(no)
+        if (refs.length > 0 && !(await confirmDialog(renumberMessage(no, state.page.no, refs)))) return
+      }
       const r = await builderApi.savePage(no, state.page, state.hash)
       dispatch({ type: 'saved', hash: r.hash, page: state.page })
       onSaved(r.file, state.page)
@@ -72,15 +92,13 @@ export function useSave({ no, state, dispatch, reload, onSaved }: SaveOpts) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  useEffect(() => {
-    if (!state.dirty) return
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [state.dirty])
+  useUnsavedGuard(state.dirty)
 
   const doReload = async () => { setStale(false); setError(null); await reload() }
-  return { save, saving, canSave, stale, dismissStale: () => setStale(false), error, dismissError: () => setError(null), doReload }
+  return {
+    save, saving, canSave, stale, showStale: () => setStale(true), dismissStale: () => setStale(false), error,
+    dismissError: () => setError(null), doReload,
+  }
 }
 
 interface BarProps {

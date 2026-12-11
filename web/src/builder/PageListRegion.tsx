@@ -14,14 +14,23 @@ const DESIGNER_PAGE = 2
 const CREATE_PAGE = 5
 const YAML_PAGE = 6
 
+/** The references to a page (GET page/{no}/references), one line each, for a delete or renumber confirmation. */
+export function ReferenceLines({ refs }: { refs: Reference[] }) {
+  return (
+    <>
+      {refs.map((r, i) => (
+        <Text key={i} size="sm"><b>{r.file}</b> {r.where}{r.detail ? `: ${r.detail}` : ''}</Text>
+      ))}
+    </>
+  )
+}
+
 function deleteMessage(p: PageInfo, refs: Reference[]) {
   if (refs.length === 0) return `Delete page ${p.no} (${p.title || p.alias})? Its file ${p.file} is removed.`
   return (
     <Stack gap={4}>
       <Text size="sm">Page {p.no} ({p.title || p.alias}) is still referenced. Deleting it leaves these dangling:</Text>
-      {refs.map((r, i) => (
-        <Text key={i} size="sm"><b>{r.file}</b> {r.where}{r.detail ? `: ${r.detail}` : ''}</Text>
-      ))}
+      <ReferenceLines refs={refs} />
     </Stack>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import { notify } from '../../render/ui'
+import { useUnsavedGuard } from '../../shell/leaveGuard'
 import { builderApi } from '../api'
 import { BUILDER_APP_KEY } from '../PageListRegion'
 import type { BuilderApp } from '../types'
@@ -20,6 +21,7 @@ export function useAppDoc<T>(pick: (app: BuilderApp) => T, persist: (draft: T, b
   const [error, setError] = useState<string | null>(null)
   const hash = useRef('')
   const seeded = useRef(false)
+  useUnsavedGuard(dirty)
 
   useEffect(() => {
     if (app.data && !seeded.current) {

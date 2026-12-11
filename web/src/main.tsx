@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter } from 'react-router-dom'
 import { AppRoutes } from './AppRoutes'
 import { startDevReload } from './devReload'
+import { installLeaveGuard } from './shell/leaveGuard'
 import { notify } from './render/ui'
 import './regions'
 import './items'
@@ -22,6 +23,9 @@ startDevReload(queryClient, {
   immediate: import.meta.env.DEV,
   onError: (msg) => notify(`App import failed: ${msg}`, 'red'),
 })
+
+// Before the router mounts: its Back/Forward listener must run first.
+installLeaveGuard()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

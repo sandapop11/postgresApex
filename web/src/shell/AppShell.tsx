@@ -2,6 +2,7 @@ import { AppShell as MAppShell, Alert, Button, Group, Loader, Title } from '@man
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { getMe, getNav, logout } from '../api/client'
+import { confirmLeave } from './leaveGuard'
 import { Nav } from './Nav'
 
 export function AppShell() {
@@ -12,6 +13,7 @@ export function AppShell() {
   const nav = useQuery({ queryKey: ['nav', ws, app], queryFn: () => getNav(ws, app), retry: false })
 
   async function onLogout() {
+    if (!(await confirmLeave())) return
     await logout(ws).catch(() => undefined)
     // The login page clears the query cache once this shell is gone, so the next user sees nothing of ours.
     navigate(`/w/${ws}/login`, { replace: true })

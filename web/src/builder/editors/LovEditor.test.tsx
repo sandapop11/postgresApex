@@ -3,6 +3,7 @@ import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '../../api/client'
+import { hasUnsavedChanges } from '../../shell/leaveGuard'
 import { builderApi } from '../api'
 import type { BuilderApp } from '../types'
 import LovEditor from './LovEditor'
@@ -34,11 +35,13 @@ it('LovEditor adds a static LOV and saves with app_hash', async () => {
   fireEvent.click(screen.getByText('Add row'))
   fireEvent.change(screen.getByLabelText('Display 1'), { target: { value: 'Red' } })
   fireEvent.change(screen.getByLabelText('Return 1'), { target: { value: 'R' } })
+  expect(hasUnsavedChanges()).toBe(true) // in-app navigation asks first
   fireEvent.click(screen.getByText('Save'))
   await waitFor(() => expect(api.saveLovs).toHaveBeenCalledWith({
     yesno: { type: 'static', static_values: [{ display: 'Yes', return: 'Y' }] },
     colors: { type: 'static', static_values: [{ display: 'Red', return: 'R' }] },
   }, 'h0'))
+  await waitFor(() => expect(hasUnsavedChanges()).toBe(false))
   await waitFor(() => expect(api.app).toHaveBeenCalledTimes(2)) // app query invalidated
 })
 

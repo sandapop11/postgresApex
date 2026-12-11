@@ -5,6 +5,7 @@ import CodeMirror from '@uiw/react-codemirror'
 import { yaml } from '@codemirror/lang-yaml'
 import { ApiError } from '../../api/client'
 import { usePage } from '../../render/PageView'
+import { useUnsavedGuard } from '../../shell/leaveGuard'
 import type { RegionProps } from '../../render/registry'
 import { builderApi } from '../api'
 
@@ -16,6 +17,7 @@ export default function YamlEditor(_props: RegionProps) {
   const path = values.P6_PATH ?? ''
   const file = useQuery({ queryKey: ['builder', 'file', path], queryFn: () => builderApi.file(path), enabled: path !== '', retry: false, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false })
   const [content, setContent] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState<string | null>(null)
   const [hash, setHash] = useState('')
   const [saving, setSaving] = useState(false)
   const [stale, setStale] = useState(false)
@@ -24,8 +26,9 @@ export default function YamlEditor(_props: RegionProps) {
   // Content and hash come from the first load and from an explicit Reload only, never from a background refetch.
   const seeded = useRef(false)
   useEffect(() => {
-    if (file.data && !seeded.current) { seeded.current = true; setContent(file.data.content); setHash(file.data.hash) }
+    if (file.data && !seeded.current) { seeded.current = true; setContent(file.data.content); setLoaded(file.data.content); setHash(file.data.hash) }
   }, [file.data])
+  useUnsavedGuard(content !== loaded)
 
   if (path === '') return <Alert color="red">No file selected.</Alert>
   if (file.isError) return <Alert color="red">{file.error.message}</Alert>
@@ -36,6 +39,7 @@ export default function YamlEditor(_props: RegionProps) {
     setError(null)
     try {
       await builderApi.saveFile(path, content, hash)
+      setLoaded(content)
       closeDialog({})
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setStale(true)
@@ -48,7 +52,7 @@ export default function YamlEditor(_props: RegionProps) {
     setStale(false)
     setError(null)
     const r = await file.refetch()
-    if (r.data) { setContent(r.data.content); setHash(r.data.hash) }
+    if (r.data) { setContent(r.data.content); setLoaded(r.data.content); setHash(r.data.hash) }
   }
 
   return (

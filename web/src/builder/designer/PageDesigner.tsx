@@ -4,6 +4,7 @@ import { Alert, Box, Loader, Paper, ScrollArea, Text } from '@mantine/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { useQuery } from '@tanstack/react-query'
 import { usePage } from '../../render/PageView'
+import { confirmDialog } from '../../render/ui'
 import type { RegionProps } from '../../render/registry'
 import { BUILDER_APP_KEY } from '../PageListRegion'
 import { builderApi } from '../api'
@@ -15,11 +16,12 @@ import { Preview, reloadPreview } from './Preview'
 import { SaveBar, SaveDialogs, useSave } from './SaveBar'
 import { Tree } from './Tree'
 
-const YAML_PAGE = 6 // builder app page "yaml" (internal/builder/app/pages)
+const DESIGNER_PAGE = 2 // builder app pages (internal/builder/app/pages)
+const YAML_PAGE = 6
 
 /** The Page Designer: component tree | canvas (+ palette, preview) | property panel. The page of the target number is edited in a reducer. */
 export default function PageDesigner({ region }: RegionProps) {
-  const { values, setValue, openTarget } = usePage()
+  const { values, openTarget, events } = usePage()
   const no = Number(values.P2_PAGE)
   const app = useQuery({ queryKey: BUILDER_APP_KEY, queryFn: builderApi.app, retry: false })
   const [state, dispatch] = useReducer(designerReducer, initialDesigner({ no }, ''))
@@ -60,10 +62,25 @@ export default function PageDesigner({ region }: RegionProps) {
     onSaved: (f, saved) => {
       setFile(f)
       reloadPreview(frame)
-      // Renumbered: the designer follows the page (saved, so reloading from the new number loses nothing).
-      if (saved.no !== no) setValue('P2_PAGE', String(saved.no))
+      // Renumbered: the designer follows the page to its new URL (saved, so reloading from the new number loses nothing).
+      if (saved.no !== no) void openTarget({ page: DESIGNER_PAGE, items: { P2_PAGE: String(saved.no) } })
     },
   })
+
+  // The YAML editor (a modal over this page) reports back through dialog_closed. If it changed the page file, show
+  // the file: reload when nothing is unsaved here, otherwise offer the 409 choice (Reload discards / Keep editing).
+  const latest = useRef({ state, showStale: s.showStale })
+  latest.current = { state, showStale: s.showStale }
+  useEffect(() => events.subscribe(async (ev) => {
+    if (ev.type !== 'dialog_closed' || ev.region !== region.static_id) return
+    let doc
+    try { doc = await builderApi.page(no) } catch { return } // e.g. renumbered in YAML: the next save reports it
+    const { state: cur, showStale } = latest.current
+    if (doc.hash === cur.hash) return
+    if (cur.dirty) { showStale(); return }
+    dispatch({ type: 'loaded', page: doc.page, hash: doc.hash })
+    setFile(doc.file)
+  }), [events, no, region.static_id])
 
   const add = (kind: Exclude<Kind, 'page'>, type: string) => {
     const sel = state.selected
@@ -93,12 +110,15 @@ export default function PageDesigner({ region }: RegionProps) {
   if (loadedNo !== no || app.isPending) return <Loader size="sm" />
   if (app.isError) return <Alert color="red">{app.error.message}</Alert>
 
-  const yaml = () => { void openTarget({ page: YAML_PAGE, items: { P6_PATH: file } }, { region: region.static_id }) }
+  const yaml = async () => {
+    if (state.dirty && !(await confirmDialog('The YAML editor shows the file as last saved, without your unsaved changes here. Open it anyway?'))) return
+    void openTarget({ page: YAML_PAGE, items: { P6_PATH: file } }, { region: region.static_id })
+  }
   return (
     <Box>
       <SaveBar
         state={state} dispatch={dispatch} saving={s.saving} canSave={s.canSave} previewOn={previewOn}
-        onSave={() => { void s.save() }} onYaml={yaml} onPreview={() => setPreviewOn((v) => !v)}
+        onSave={() => { void s.save() }} onYaml={() => { void yaml() }} onPreview={() => setPreviewOn((v) => !v)}
       />
       <SaveDialogs stale={s.stale} error={s.error} onReload={() => { void s.doReload() }} onCancel={s.dismissStale} onDismissError={s.dismissError} />
       <DndContext sensors={sensors} collisionDetection={innermostCollision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
@@ -111,7 +131,7 @@ export default function PageDesigner({ region }: RegionProps) {
           </Paper>
           <Paper withBorder>
             <Canvas page={state.page} selected={state.selected} dispatch={dispatch} />
-            {previewOn && app.data && <Preview app={app.data} no={state.page.no} frameRef={frame} />}
+            {previewOn && app.data && <Preview app={app.data} no={no} frameRef={frame} />}
           </Paper>
           <Paper withBorder p="xs">
             {app.data && <PropertyPanel state={state} dispatch={dispatch} app={app.data} />}

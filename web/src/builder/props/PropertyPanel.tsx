@@ -197,6 +197,7 @@ export function PropertyPanel({ state, dispatch, app }: { state: DesignerState; 
 
   const update = (field: Field, v: unknown) => {
     if (field.key === idKey(sel.kind) && !field.inSettings && (v === undefined || v === '')) return // an id cannot be blanked
+    if (sel.kind === 'page' && field.key === 'no' && !(Number.isInteger(v) && (v as number) > 0)) return // nor the page number
     dispatch({ type: 'update', sel, patch: field.inSettings ? { settings: { [field.key]: v } } : { [field.key]: v } })
   }
 

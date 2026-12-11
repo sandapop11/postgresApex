@@ -1,6 +1,8 @@
 import { f, s, type Field } from './fields'
 
 export const pageCommon: Field[] = [
+  // Changing it renumbers the page on save (after confirming any references to the old number).
+  f('no', 'Page number', 'number'),
   f('title', 'Title', 'text'),
   f('alias', 'Alias', 'text'),
   f('mode', 'Mode', 'select', { options: ['', 'normal', 'modal'] }),

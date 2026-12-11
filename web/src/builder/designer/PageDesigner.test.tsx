@@ -4,7 +4,9 @@ import { ModalsProvider } from '@mantine/modals'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { PageView } from '../../render/PageView'
+import { PageView, usePage } from '../../render/PageView'
+import { ModalHost } from '../../render/ModalHost'
+import { registerRegion } from '../../render/registry'
 import '../../regions'
 import type { ClientPage } from '../../api/types'
 import { ApiError } from '../../api/client'
@@ -12,7 +14,10 @@ import { builderApi } from '../api'
 import type { BuilderApp, Page } from '../types'
 
 vi.mock('../api', () => ({
-  builderApi: { app: vi.fn(), page: vi.fn(), savePage: vi.fn(), tables: vi.fn(async () => []), columns: vi.fn(async () => []), validateSql: vi.fn() },
+  builderApi: {
+    app: vi.fn(), page: vi.fn(), savePage: vi.fn(), references: vi.fn(), tables: vi.fn(async () => []), columns: vi.fn(async () => []),
+    validateSql: vi.fn(),
+  },
 }))
 const api = vi.mocked(builderApi)
 
@@ -33,12 +38,26 @@ const target = (): Page => ({
   items: [{ name: 'P7_NAME', seq: 10, type: 'text', label: 'Name', region_static_id: 'form' }],
 })
 
+// Stands in for the YAML editor page (builder page 6, a modal): its button closes the dialog as the editor does.
+registerRegion('test_yaml_close', function YamlStandIn() {
+  const { closeDialog } = usePage()
+  return <button onClick={() => closeDialog({})}>Close YAML</button>
+})
+const yamlPage: ClientPage = {
+  app_id: 999999, page_no: 6, title: 'YAML', mode: 'modal', breadcrumb: [],
+  regions: [{ static_id: 'yaml', seq: 1, type: 'test_yaml_close', title: '', col_span: 12, settings: {} }],
+  items: [], buttons: [], dynamic_actions: [], values: {},
+}
+
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
 let qc: QueryClient
+let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
   api.app.mockResolvedValue(appInfo())
   api.page.mockResolvedValue({ page: target(), file: 'pages/p7.yaml', hash: 'h0' })
-  vi.stubGlobal('fetch', vi.fn(async () => json(shell)))
+  api.references.mockResolvedValue([])
+  fetchMock = vi.fn(async (url: string) => json(url.includes('/page/6') ? yamlPage : shell))
+  vi.stubGlobal('fetch', fetchMock)
 })
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals() })
 
@@ -49,7 +68,7 @@ function show() {
       <ModalsProvider>
         <QueryClientProvider client={qc}>
           <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }} initialEntries={['/w/builder/app/999999/page/2']}>
-            <Routes><Route path="/w/:ws/app/:app/page/:page" element={<PageView />} /></Routes>
+            <ModalHost><Routes><Route path="/w/:ws/app/:app/page/:page" element={<PageView />} /></Routes></ModalHost>
           </MemoryRouter>
         </QueryClientProvider>
       </ModalsProvider>
@@ -137,4 +156,87 @@ it('PageDesigner stays dirty when edited while a save is in flight', async () =>
   done({ file: 'pages/p7.yaml', hash: 'h1' })
   await waitFor(() => expect(saveBtn().disabled).toBe(false))
   expect(saveBtn().textContent).toContain('*')
+})
+
+const pageNumber = async (value: string) => {
+  fireEvent.click(await screen.findByTestId('tree-page-'))
+  const input = await screen.findByLabelText('Page number')
+  fireEvent.change(input, { target: { value } })
+  fireEvent.blur(input)
+}
+
+it('PageDesigner renumbers a page after confirming its references, then follows it', async () => {
+  api.references.mockResolvedValue([{ file: 'app.yaml', where: 'nav seven', detail: 'Seven' }])
+  api.savePage.mockResolvedValue({ file: 'pages/p00009-p.yaml', hash: 'h1' })
+  show()
+  await pageNumber('9')
+  await waitFor(() => expect(saveBtn().disabled).toBe(false))
+
+  fireEvent.click(saveBtn())
+  expect(await screen.findByText(/not rewritten/)).toBeTruthy()
+  expect(screen.getByText('nav seven: Seven')).toBeTruthy()
+  expect(api.references).toHaveBeenCalledWith(7)
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByText(/not rewritten/)).toBeNull())
+  expect(api.savePage).not.toHaveBeenCalled()
+
+  fireEvent.click(saveBtn())
+  fireEvent.click(await screen.findByRole('button', { name: 'OK' }))
+  await waitFor(() => expect(api.savePage).toHaveBeenCalled())
+  const [no, page, hash] = api.savePage.mock.calls[0]
+  expect([no, page.no, hash]).toEqual([7, 9, 'h0'])
+  // The designer opens the new number (its URL carries P2_PAGE=9).
+  await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => /\/page\/2\?P2_PAGE=9$/.test(u))).toBe(true))
+})
+
+it('PageDesigner renumbers an unreferenced page without asking', async () => {
+  api.savePage.mockResolvedValue({ file: 'pages/p00009-p.yaml', hash: 'h1' })
+  show()
+  await pageNumber('9')
+  await waitFor(() => expect(saveBtn().disabled).toBe(false))
+  fireEvent.click(saveBtn())
+  await waitFor(() => expect(api.savePage).toHaveBeenCalled())
+  expect(screen.queryByText(/not rewritten/)).toBeNull()
+})
+
+it('PageDesigner ignores a blank page number', async () => {
+  show()
+  await pageNumber('')
+  expect(saveBtn().disabled).toBe(true)
+})
+
+it('PageDesigner reloads the page after the YAML editor saved it, when nothing is unsaved', async () => {
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'YAML' }))
+  api.page.mockResolvedValue({
+    page: { ...target(), items: [{ ...target().items![0], label: 'From YAML' }] }, file: 'pages/p7.yaml', hash: 'h2',
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Close YAML' }))
+  await waitFor(() => expect(screen.getByTestId('item-P7_NAME').textContent).toContain('From YAML'))
+  expect(saveBtn().disabled).toBe(true)
+})
+
+it('PageDesigner asks before opening YAML with unsaved edits, and offers reload when the file changed', async () => {
+  show()
+  await editLabel('Mine')
+  await waitFor(() => expect(saveBtn().disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'YAML' }))
+  expect(await screen.findByText(/without your unsaved changes/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+  api.page.mockResolvedValue({ page: target(), file: 'pages/p7.yaml', hash: 'h2' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Close YAML' }))
+  expect(await screen.findByText('This page changed on disk')).toBeTruthy()
+  expect(screen.getByTestId('item-P7_NAME').textContent).toContain('Mine') // kept until the user chooses Reload
+})
+
+it('PageDesigner keeps its edits when the YAML editor closes without changing the file', async () => {
+  show()
+  await editLabel('Mine')
+  await waitFor(() => expect(saveBtn().disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'YAML' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'OK' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Close YAML' }))
+  await waitFor(() => expect(api.page).toHaveBeenCalledTimes(2))
+  expect(screen.queryByText('This page changed on disk')).toBeNull()
+  expect(saveBtn().disabled).toBe(false)
 })
