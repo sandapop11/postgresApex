@@ -23,38 +23,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ReadDir parses an app directory and applies the same defaults the database
-// applies, so a parsed directory compares equal to its own export.
-func ReadDir(dir string) (*meta.App, error) {
-	app := &meta.App{}
-	if err := readYAML(filepath.Join(dir, "app.yaml"), app); err != nil {
-		return nil, err
-	}
-	app.Pages = map[int]*meta.Page{}
-	files, err := filepath.Glob(filepath.Join(dir, "pages", "*.yaml"))
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range files {
-		p := &meta.Page{}
-		if err := readYAML(f, p); err != nil {
-			return nil, err
-		}
-		if p.No == 0 {
-			return nil, fmt.Errorf("%s: page number (no) is required", f)
-		}
-		if _, dup := app.Pages[p.No]; dup {
-			return nil, fmt.Errorf("%s: duplicate page %d", f, p.No)
-		}
-		app.Pages[p.No] = p
-	}
-	normalize(app)
-	if err := validate(app); err != nil {
-		return nil, err
-	}
-	return app, nil
-}
-
 // aliasRE is what a page alias may contain: it becomes part of an export
 // file name (p00001-<alias>.yaml), so no path separators or dots.
 var aliasRE = regexp.MustCompile(`^[A-Za-z0-9_-]{0,64}$`)
@@ -63,8 +31,8 @@ var aliasRE = regexp.MustCompile(`^[A-Za-z0-9_-]{0,64}$`)
 // of these names would shadow them.
 var builtinItems = map[string]bool{"APP_USER": true, "APP_ID": true, "APP_PAGE_ID": true, "APP_SESSION": true}
 
-// validate rejects metadata the runtime or exporter cannot use safely.
-func validate(app *meta.App) error {
+// Validate rejects metadata the runtime or exporter cannot use safely.
+func Validate(app *meta.App) error {
 	for _, n := range app.AppItems {
 		if builtinItems[strings.ToUpper(n)] {
 			return fmt.Errorf("app item %s: name is reserved", n)
@@ -83,19 +51,6 @@ func validate(app *meta.App) error {
 				return fmt.Errorf("page %d: item %s: col_span must be 0-12", p.No, it.Name)
 			}
 		}
-	}
-	return nil
-}
-
-func readYAML(path string, v any) error {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(b))
-	dec.KnownFields(true)
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }
@@ -123,7 +78,8 @@ func settings(m map[string]any) map[string]any {
 	return m
 }
 
-func normalize(app *meta.App) {
+// Normalize applies the defaults the database applies to a parsed app.
+func Normalize(app *meta.App) {
 	if app.LOVs == nil {
 		app.LOVs = map[string]*meta.LOV{}
 	}
@@ -207,19 +163,50 @@ func sortPage(p *meta.Page) {
 	sort.SliceStable(p.DynamicActions, func(i, j int) bool { return p.DynamicActions[i].Seq < p.DynamicActions[j].Seq })
 }
 
+// Builder constants: the visual builder is an app in its own workspace; no
+// other workspace may use its app id or its region types.
+const (
+	BuilderWorkspace = "builder"
+	BuilderAppID     = 999999
+)
+
 // ImportDir replaces the whole app found in dir inside one transaction and
-// returns its id. The app row itself is upserted (not deleted) so rows that
-// hang off it, such as customizations, survive a re-import. admin must be
-// able to write apx tables.
+// returns its id. See ImportApp.
 func ImportDir(ctx context.Context, admin *pgxpool.Pool, workspace, dir string) (int, error) {
 	app, err := ReadDir(dir)
 	if err != nil {
 		return 0, err
 	}
-	if app.ID == 0 {
-		return 0, errors.New("app.yaml: id is required")
+	if err := ImportApp(ctx, admin, workspace, app); err != nil {
+		return 0, err
 	}
-	err = pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error {
+	return app.ID, nil
+}
+
+// ImportApp replaces the whole app inside one transaction. The app row itself
+// is upserted (not deleted) so rows that hang off it, such as customizations,
+// survive a re-import. admin must be able to write apx tables.
+func ImportApp(ctx context.Context, admin *pgxpool.Pool, workspace string, app *meta.App) error {
+	Normalize(app)
+	if err := Validate(app); err != nil {
+		return err
+	}
+	if app.ID == 0 {
+		return errors.New("app.yaml: id is required")
+	}
+	if workspace != BuilderWorkspace {
+		if app.ID == BuilderAppID {
+			return fmt.Errorf("app id %d is reserved", BuilderAppID)
+		}
+		for _, no := range sortedPageNos(app.Pages) {
+			for _, r := range app.Pages[no].Regions {
+				if strings.HasPrefix(r.Type, "builder_") {
+					return fmt.Errorf("page %d: region %s: type %s: types starting with builder_ are reserved", no, r.StaticID, r.Type)
+				}
+			}
+		}
+	}
+	return pgx.BeginFunc(ctx, admin, func(tx pgx.Tx) error {
 		var wsID int64
 		if err := tx.QueryRow(ctx, "select id from apx.workspace where name = $1", workspace).Scan(&wsID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -237,10 +224,6 @@ func ImportDir(ctx context.Context, admin *pgxpool.Pool, workspace, dir string) 
 		}
 		return writeApp(ctx, tx, wsID, app)
 	})
-	if err != nil {
-		return 0, err
-	}
-	return app.ID, nil
 }
 
 func writeApp(ctx context.Context, tx pgx.Tx, wsID int64, app *meta.App) error {
@@ -361,7 +344,7 @@ func ExportDir(ctx context.Context, q meta.Querier, workspace string, appID int,
 		return err
 	}
 	// Validate before touching dir: an alias is part of a file name.
-	if err := validate(app); err != nil {
+	if err := Validate(app); err != nil {
 		return err
 	}
 	pagesDir := filepath.Join(dir, "pages")
@@ -379,25 +362,43 @@ func ExportDir(ctx context.Context, q meta.Querier, workspace string, appID int,
 	}
 	for _, no := range sortedPageNos(app.Pages) {
 		p := app.Pages[no]
-		name := fmt.Sprintf("p%05d-%s.yaml", p.No, or(p.Alias, "page"))
-		if err := writeYAML(filepath.Join(pagesDir, name), p); err != nil {
+		if err := writeYAML(filepath.Join(dir, filepath.FromSlash(PageFileName(p))), p); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func writeYAML(path string, v any) error {
+// PageFileName is the export path of a page, relative to the app dir.
+func PageFileName(p *meta.Page) string {
+	return fmt.Sprintf("pages/p%05d-%s.yaml", p.No, or(p.Alias, "page"))
+}
+
+// EncodePage renders a page as its YAML file content.
+func EncodePage(p *meta.Page) ([]byte, error) { return encode(p) }
+
+// EncodeApp renders app.yaml content (the app without its pages).
+func EncodeApp(app *meta.App) ([]byte, error) { return encode(app) }
+
+func encode(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	if err := enc.Encode(v); err != nil {
-		return err
+		return nil, err
 	}
 	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func writeYAML(path string, v any) error {
+	b, err := encode(v)
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return os.WriteFile(path, b, 0o644)
 }
 
 func sortedKeys[V any](m map[string]V) []string {

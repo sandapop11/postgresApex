@@ -1,14 +1,17 @@
 package yamlio_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"apx/internal/db/testdb"
+	"apx/internal/meta"
 	"apx/internal/yamlio"
 )
 
@@ -226,5 +229,83 @@ func TestItemColSpanRange(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "col_span") {
 			t.Errorf("col_span %s: err = %v", v, err)
 		}
+	}
+}
+
+func TestReadFSPageFiles(t *testing.T) {
+	fsys := fstest.MapFS{
+		"app.yaml":                         {Data: []byte("id: 5\nname: X\n")},
+		"pages/p00007-craftsmen form.yaml": {Data: []byte("no: 7\nalias: craftsman-form\n")},
+	}
+	l, err := yamlio.ReadFS(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l.PageFiles[7]; got != "pages/p00007-craftsmen form.yaml" {
+		t.Fatalf("PageFiles[7] = %q", got)
+	}
+	if l.App.Pages[7] == nil {
+		t.Fatal("page 7 not parsed")
+	}
+}
+
+func TestImportAppBuilderRules(t *testing.T) {
+	ctx := context.Background()
+	tdb := setup(t)
+	// A workspace row is enough for ImportApp; inserting it directly avoids
+	// creating the cluster-global role ws_builder, which could collide with
+	// concurrently running test packages.
+	if _, err := tdb.Admin.Exec(ctx,
+		"insert into apx.workspace(name, schema_name) values ('builder', 'ws_builder')"); err != nil {
+		t.Fatal(err)
+	}
+
+	reserved := &meta.App{ID: yamlio.BuilderAppID, Name: "B", Pages: map[int]*meta.Page{}}
+	err := yamlio.ImportApp(ctx, tdb.Admin, "demo", reserved)
+	if err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("reserved id: err = %v", err)
+	}
+
+	withRegion := func(id int) *meta.App {
+		return &meta.App{ID: id, Name: "B", Pages: map[int]*meta.Page{
+			1: {No: 1, Regions: []meta.Region{{StaticID: "r", Type: "builder_page_list"}}},
+		}}
+	}
+	err = yamlio.ImportApp(ctx, tdb.Admin, "demo", withRegion(101))
+	if err == nil || !strings.Contains(err.Error(), "builder_") {
+		t.Fatalf("builder_ region: err = %v", err)
+	}
+
+	app := withRegion(yamlio.BuilderAppID)
+	if err := yamlio.ImportApp(ctx, tdb.Admin, yamlio.BuilderWorkspace, app); err != nil {
+		t.Fatalf("builder workspace: %v", err)
+	}
+}
+
+func TestEncodePageMatchesExport(t *testing.T) {
+	ctx := context.Background()
+	tdb := setup(t)
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", "testdata/app1"); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := yamlio.ExportDir(ctx, tdb.Admin, "demo", 100, out); err != nil {
+		t.Fatal(err)
+	}
+	l, err := yamlio.ReadDir(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := l.Pages[1]
+	got, err := yamlio.EncodePage(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(yamlio.PageFileName(p))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("EncodePage differs from exported file:\n%s\n---\n%s", got, want)
 	}
 }
