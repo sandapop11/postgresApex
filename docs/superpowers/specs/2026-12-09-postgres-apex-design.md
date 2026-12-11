@@ -195,6 +195,8 @@ Modal pages: open with parameters, return values on close, parent refreshes name
 
 Metadata's source of truth at runtime is the database. Before the builder exists, apps are authored as **YAML files in git** (one file per page, plus app-level files), loaded with `apx import`, with **hot reload** in dev (file watcher → import → NOTIFY → cache refresh → browser reload). `apx export` writes the DB back to the same YAML layout, so the builder (phase 2) and hand-editing can coexist and apps stay diffable in git. Export/import is also how apps move between environments and how a base app version is published.
 
+**Amended by phase 2:** for development the YAML files in git are the source of truth and the builder edits those files, not the database; see [the phase-2 builder spec, "Amendment to main spec §5.6"](2026-12-11-phase2-builder-design.md#amendment-to-main-spec-56).
+
 ### 5.7 Platform services
 
 - **Files:** `apx.file` + storage adapter (S3-compatible such as MinIO, or local disk). Upload items store the file id. Images served through the gateway with permission checks.

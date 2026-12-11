@@ -180,6 +180,39 @@ listening on `APX_LISTEN` is reused; otherwise Playwright builds the web app
 and starts `go run ./cmd/apx serve` with the current environment. The tests
 add orders, so they assert relative changes and can be re-run without a reset.
 
+#### Builder
+
+`e2e/builder.spec.ts` drives the builder in a real browser: separate builder
+and app logins, dragging an item onto the order form and seeing it in the
+preview (and an unsaved edit surviving the dev reload), the exit criterion (the
+list + modal form wizard on a table with a lookup, a navigation entry, then
+creating and editing a row in the preview) and the hand-edit conflict dialog.
+It has its own config and a throwaway environment on the test cluster, so it
+needs no dev setup and never touches your dev database:
+
+```powershell
+npm --prefix e2e ci
+npx --prefix e2e playwright install chromium
+npx --prefix e2e playwright test -c e2e/playwright.builder.config.ts                    # builder + demo specs
+npx --prefix e2e playwright test -c e2e/playwright.builder.config.ts --project builder  # builder only
+```
+
+Global setup (`e2e/builder.setup.ts`) builds the web app and `apx`, recreates
+database `apx_e2e` on `postgres://postgres@localhost:5433` (the Go test
+cluster; override with `APX_E2E_PG`, port 5432 is refused), migrates it,
+creates workspace `demo` with the demo schema, seed data, users and groups plus
+the tables `e2e_country` / `e2e_supplier`, copies `demo/app` to
+`%TEMP%\apx-e2e-builder\app` and starts `apx dev demo` on that copy at
+`127.0.0.1:8091`; once the builder workspace exists it adds the builder user.
+All passwords and secrets are fixed test values in `e2e/builder-env.ts`
+(`APX_GATEWAY_PASSWORD` / `APX_WORKSPACE_SECRET` match the Go tests). Psql
+comes from `$PSQL` or the PostgreSQL 17 default path. Teardown stops the server
+and drops `apx_e2e` with its roles `ws_demo` and `ws_builder` (the Go builder
+tests create `ws_builder` too, so do not run both at once, and the Go builder
+tests fail while it exists). `APX_E2E_KEEP=1` keeps them for debugging (the
+next run drops them); `APX_E2E_SKIP_WEB_BUILD=1` reuses the current
+`web/dist`. The repository's `demo/app` is never written.
+
 ## Authoring apps in YAML
 
 An app is a directory: `app.yaml` (id, alias, name, `home_page`, `auth_key`,

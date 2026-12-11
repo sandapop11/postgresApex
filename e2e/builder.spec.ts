@@ -1,0 +1,249 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test'
+import { APP_DIR, BUILDER_USER, DEMO_USERS, DEMO_WS } from './builder-env'
+
+/**
+ * The visual builder in a real browser (phase-2 spec §6.10), against `apx dev demo <copy of demo/app>` on the
+ * test database (playwright.builder.config.ts). The builder writes the copy in APP_DIR.
+ */
+
+const BUILDER_APP = 999999
+const DEMO_APP = 100
+
+const builderPage = (no: number, items: Record<string, string> = {}) => {
+  const qs = new URLSearchParams(items).toString()
+  return `/w/builder/app/${BUILDER_APP}/page/${no}${qs ? `?${qs}` : ''}`
+}
+const designerUrl = (no: number) => builderPage(2, { P2_PAGE: String(no) })
+const pageFile = (name: string) => path.join(APP_DIR, 'pages', name)
+
+/** Exact label text; a required item's label also shows ' *'. */
+const label = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( \\*)?$`)
+
+async function signIn(scope: Page | FrameLocator, user: string, password: string) {
+  await scope.getByLabel('Username').fill(user)
+  await scope.getByLabel(label('Password')).fill(password)
+  await scope.getByRole('button', { name: 'Sign in' }).click()
+}
+
+async function builderLogin(page: Page) {
+  await page.goto('/w/builder/login')
+  await signIn(page, BUILDER_USER.name, BUILDER_USER.password)
+  await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/1$`))
+  await expect(page.getByRole('heading', { name: 'Pages', level: 1 })).toBeVisible()
+}
+
+const designerHeading = (page: Page) => page.getByRole('heading', { name: 'Page Designer', level: 1 })
+
+async function openDesigner(page: Page, no: number) {
+  await page.goto(designerUrl(no))
+  await expect(designerHeading(page)).toBeVisible()
+  await expect(page.getByTestId('canvas')).toBeVisible()
+}
+
+const preview = (page: Page) => page.frameLocator('iframe[title="Preview"]')
+
+/** Shows the preview pane and signs into the demo app inside it (a fresh browser context has no demo session). */
+async function openPreview(page: Page): Promise<FrameLocator> {
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const frame = preview(page)
+  await expect(frame.getByRole('heading', { name: `Sign in to ${DEMO_WS}` })).toBeVisible()
+  await signIn(frame, 'admin', DEMO_USERS.admin.password)
+  return frame
+}
+
+const saveButton = (page: Page) => page.getByRole('button', { name: /^Save( \*)?$/ })
+
+/** A real pointer drag (dnd-kit's PointerSensor starts only after the pointer has moved a few pixels). */
+async function drag(page: Page, from: Locator, to: Locator) {
+  await from.scrollIntoViewIfNeeded()
+  const a = (await from.boundingBox())!
+  const b = (await to.boundingBox())!
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(a.x + a.width / 2 + 12, a.y + a.height / 2 + 12, { steps: 4 })
+  // Aim at the target's top edge (a region's header), not at a component inside it.
+  await page.mouse.move(b.x + 40, b.y + 10, { steps: 15 })
+  await page.mouse.up()
+}
+
+/** Counts `apx dev` reload events for an app on a second SSE connection of the page. */
+async function countReloads(page: Page, app: number) {
+  await page.evaluate((id) => {
+    const w = window as unknown as { __reloads: number }
+    w.__reloads = 0
+    const es = new EventSource('/api/dev/events')
+    es.addEventListener('reload', (e) => { if ((e as MessageEvent).data === String(id)) w.__reloads++ })
+    return new Promise<void>((resolve) => es.addEventListener('open', () => resolve()))
+  }, app)
+  return () => page.evaluate(() => (window as unknown as { __reloads: number }).__reloads)
+}
+
+test.describe.configure({ mode: 'serial' })
+
+test('builder login is separate from the app login', async ({ page }) => {
+  await builderLogin(page)
+  await openDesigner(page, 1)
+  const frame = await openPreview(page)
+  await expect(frame.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+
+  // Both sessions survive a reload: the builder page and the preview open without a login.
+  await page.reload()
+  await expect(designerHeading(page)).toBeVisible()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(frame.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+  await expect(frame.getByLabel('Username')).toHaveCount(0)
+
+  // Reloading the preview alone keeps the demo session too.
+  await frame.locator('body').evaluate(() => window.location.reload())
+  await expect(frame.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/2`))
+})
+
+test('drag an item into a region, save, see it in the preview', async ({ page }) => {
+  await builderLogin(page)
+  await openDesigner(page, 4)
+  const frame = await openPreview(page)
+  await expect(frame.getByRole('heading', { name: 'Order', level: 1 })).toBeVisible()
+  await expect(frame.getByLabel('Note')).toHaveCount(0)
+
+  await drag(page, page.getByTestId('palette-item-text'), page.getByTestId('region-order'))
+  const item = page.getByTestId('item-P4_ITEM1')
+  await expect(item).toBeVisible()
+  await expect(page.getByText(/^item: P4_ITEM1$/i)).toBeVisible()
+
+  await page.getByRole('textbox', { name: 'Label', exact: true }).fill('Note')
+  await page.getByRole('textbox', { name: 'Label', exact: true }).press('Enter')
+  await page.getByRole('combobox', { name: 'Column span' }).selectOption('12')
+  await page.getByRole('checkbox', { name: 'New row' }).check()
+  await expect(item).toHaveAttribute('data-span', '12')
+  await expect(item).toContainText('Note')
+
+  await saveButton(page).click()
+  await expect(saveButton(page)).toHaveText('Save')
+  await expect(frame.getByLabel('Note')).toBeVisible()
+
+  const yaml = fs.readFileSync(pageFile('p00004-order-form.yaml'), 'utf8')
+  expect(yaml).toContain('col_span: 12')
+  expect(yaml).toContain('new_row: true')
+
+  // An unsaved edit survives the dev reloads of the target app (the save's, and a later hand edit of another
+  // page): the designer never refetches the page it is editing.
+  const reloads = await countReloads(page, DEMO_APP)
+  await page.getByRole('textbox', { name: 'Label', exact: true }).fill('Note (unsaved)')
+  await page.getByRole('textbox', { name: 'Label', exact: true }).press('Enter')
+  await expect(saveButton(page)).toHaveText('Save *')
+  fs.appendFileSync(pageFile('p00001-home.yaml'), '# touched by builder.spec.ts\n')
+  await expect.poll(reloads).toBeGreaterThan(0)
+  await expect(frame.getByLabel('Note')).toBeVisible()
+  await expect(item).toContainText('Note (unsaved)')
+  await expect(page.getByRole('textbox', { name: 'Label', exact: true })).toHaveValue('Note (unsaved)')
+  await expect(saveButton(page)).toHaveText('Save *')
+})
+
+test('exit criterion: CRUD module in the builder', async ({ page }) => {
+  await builderLogin(page)
+
+  // Wizard: list + modal form on e2e_supplier, with an LOV for the country foreign key.
+  await page.getByRole('button', { name: 'Create page' }).click()
+  const wizard = page.getByRole('dialog', { name: 'Create page' })
+  await expect(wizard).toBeVisible()
+  await wizard.getByRole('radio', { name: 'List with modal form' }).check()
+  await wizard.getByRole('button', { name: 'Next' }).click()
+  await wizard.getByRole('radio', { name: 'e2e_supplier' }).check()
+  await wizard.getByRole('button', { name: 'Next' }).click()
+  await expect(wizard.getByLabel('Page number', { exact: true })).toHaveValue('6')
+  await expect(wizard.getByLabel('Form page number')).toHaveValue('7')
+  await expect(wizard.getByLabel('Alias', { exact: true })).toHaveValue('e2e-supplier')
+  await wizard.getByLabel('Title', { exact: true }).fill('Suppliers')
+  await wizard.getByRole('checkbox', { name: 'Create LOVs for foreign keys' }).check()
+  await wizard.getByRole('button', { name: 'Create' }).click()
+
+  // The modal closes and the new list page opens in the designer; Back returns to the page list.
+  await expect(wizard).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/2\\?P2_PAGE=6$`))
+  await expect(designerHeading(page)).toBeVisible()
+  await expect(page.getByTestId('region-main')).toBeVisible()
+  await expect(page.getByTestId('tree-button-CREATE')).toBeVisible()
+  expect(fs.existsSync(pageFile('p00006-e2e-supplier.yaml'))).toBe(true)
+  expect(fs.existsSync(pageFile('p00007-e2e-supplier-form.yaml'))).toBe(true)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/1$`))
+  await expect(page.getByRole('heading', { name: 'Pages', level: 1 })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Suppliers', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Navigation entry to the list page.
+  await page.getByRole('link', { name: 'Navigation' }).click()
+  await expect(page.getByRole('heading', { name: 'Navigation', level: 1 })).toBeVisible()
+  await page.getByRole('button', { name: 'Add entry' }).click()
+  await page.getByLabel('Label nav1').fill('Suppliers')
+  await page.getByLabel('Target nav1').selectOption('page')
+  await page.getByLabel('Page nav1').selectOption('6')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => fs.readFileSync(path.join(APP_DIR, 'app.yaml'), 'utf8')).toMatch(/label: Suppliers/)
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+
+  // In the preview: the nav entry leads to the list; create a supplier in the modal, then edit it.
+  await page.goto(designerUrl(6))
+  await expect(designerHeading(page)).toBeVisible()
+  const frame = await openPreview(page)
+  await expect(frame.getByRole('heading', { name: 'Suppliers', level: 1 })).toBeVisible()
+  await frame.getByRole('link', { name: 'Home' }).click()
+  await expect(frame.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+  await frame.getByRole('link', { name: 'Suppliers' }).click()
+  await expect(frame.getByRole('heading', { name: 'Suppliers', level: 1 })).toBeVisible()
+
+  const name = `E2E supplier ${Date.now()}`
+  await frame.getByRole('button', { name: 'Create' }).click()
+  const form = frame.getByRole('dialog', { name: 'Suppliers form' })
+  await expect(form).toBeVisible()
+  await form.getByLabel(label('Name')).fill(name)
+  await form.getByLabel(label('Country id')).click()
+  const lov = frame.getByRole('dialog', { name: 'Country id' })
+  await expect(lov).toBeVisible()
+  await lov.getByLabel('Search').fill('Nep')
+  await lov.getByRole('button', { name: 'Nepal', exact: true }).click()
+  await expect(lov).toBeHidden()
+  await expect(form.getByLabel(label('Country id'))).toHaveValue('Nepal')
+  await form.getByRole('button', { name: 'Create' }).click()
+  await expect(form).toBeHidden()
+
+  const table = frame.getByRole('table')
+  const row = table.locator('tbody tr').filter({ hasText: name })
+  await expect(row).toHaveCount(1)
+
+  await row.getByRole('link').first().click()
+  await expect(form).toBeVisible()
+  await expect(form.getByLabel(label('Name'))).toHaveValue(name)
+  await expect(form.getByLabel(label('Country id'))).toHaveValue('Nepal')
+  await form.getByLabel(label('Name')).fill(`${name} (edited)`)
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toBeHidden()
+  await expect(table.locator('tbody tr').filter({ hasText: `${name} (edited)` })).toHaveCount(1)
+})
+
+test('hand edit while designer is open gives a conflict', async ({ page }) => {
+  await builderLogin(page)
+  await openDesigner(page, 3)
+  await page.getByTestId('region-summary').click({ position: { x: 8, y: 8 } })
+  await expect(page.getByText(/^region: summary$/i)).toBeVisible()
+
+  // Someone edits the page file by hand; the watcher imports it, the designer keeps its copy.
+  const file = pageFile('p00003-order-detail.yaml')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^title: .*$/m, 'title: Order detail (hand edit)'))
+
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Summary (designer)')
+  await page.getByRole('textbox', { name: 'Title', exact: true }).press('Enter')
+  await saveButton(page).click()
+  const dlg = page.getByRole('dialog', { name: 'This page changed on disk' })
+  await expect(dlg).toBeVisible()
+  expect(fs.readFileSync(file, 'utf8')).toContain('title: Order detail (hand edit)')
+  expect(fs.readFileSync(file, 'utf8')).not.toContain('Summary (designer)')
+
+  await dlg.getByRole('button', { name: 'Reload' }).click()
+  await expect(dlg).toBeHidden()
+  await expect(saveButton(page)).toBeDisabled()
+  await expect(page.getByTestId('region-summary')).not.toContainText('Summary (designer)')
+})
