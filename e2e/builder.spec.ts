@@ -68,7 +68,7 @@ async function drag(page: Page, from: Locator, to: Locator) {
   await page.mouse.up()
 }
 
-/** Counts `apx dev` reload events for an app on a second SSE connection of the page. */
+/** Counts `apx dev` reload events for an app from now on, on a second SSE connection of the page. */
 async function countReloads(page: Page, app: number) {
   await page.evaluate((id) => {
     const w = window as unknown as { __reloads: number }
@@ -120,25 +120,37 @@ test('drag an item into a region, save, see it in the preview', async ({ page })
   await expect(item).toHaveAttribute('data-span', '12')
   await expect(item).toContainText('Note')
 
+  // Reload events for app 100, counted from before the save.
+  const reloads = await countReloads(page, DEMO_APP)
   await saveButton(page).click()
   await expect(saveButton(page)).toHaveText('Save')
   await expect(frame.getByLabel('Note')).toBeVisible()
+  // A save sends exactly one reload (apx dev does not re-import the files the builder just wrote).
+  await expect.poll(reloads).toBe(1)
 
   const yaml = fs.readFileSync(pageFile('p00004-order-form.yaml'), 'utf8')
   expect(yaml).toContain('col_span: 12')
   expect(yaml).toContain('new_row: true')
 
-  // An unsaved edit survives the dev reloads of the target app (the save's, and a later hand edit of another
-  // page): the designer never refetches the page it is editing.
-  const reloads = await countReloads(page, DEMO_APP)
+  // An unsaved edit survives a dev reload of the target app that comes strictly after it: the designer never
+  // refetches the page it is editing, and the builder page around it is not reloaded either.
   await page.getByRole('textbox', { name: 'Label', exact: true }).fill('Note (unsaved)')
   await page.getByRole('textbox', { name: 'Label', exact: true }).press('Enter')
   await expect(saveButton(page)).toHaveText('Save *')
-  fs.appendFileSync(pageFile('p00001-home.yaml'), '# touched by builder.spec.ts\n')
-  await expect.poll(reloads).toBeGreaterThan(0)
-  await expect(frame.getByLabel('Note')).toBeVisible()
-  await expect(item).toContainText('Note (unsaved)')
+  const refetches: string[] = []
+  page.on('request', (r) => {
+    const p = new URL(r.url()).pathname
+    if (p.startsWith(`/api/w/builder/app/${BUILDER_APP}/page/`) || p.startsWith('/api/w/builder/builder/page/')) refetches.push(p)
+  })
+  // A hand edit of app.yaml: apx dev re-imports and sends the second reload, which the preview shows as a renamed
+  // nav entry once the target app has refetched.
+  const appYaml = path.join(APP_DIR, 'app.yaml')
+  fs.writeFileSync(appYaml, fs.readFileSync(appYaml, 'utf8').replace('label: Orders,', 'label: Orders (hand edit),'))
+  await expect.poll(reloads).toBe(2)
+  await expect(frame.getByRole('link', { name: 'Orders (hand edit)' })).toBeVisible()
+  expect(refetches).toEqual([])
   await expect(page.getByRole('textbox', { name: 'Label', exact: true })).toHaveValue('Note (unsaved)')
+  await expect(item).toContainText('Note (unsaved)')
   await expect(saveButton(page)).toHaveText('Save *')
 })
 

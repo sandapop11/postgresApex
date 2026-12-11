@@ -206,10 +206,11 @@ the tables `e2e_country` / `e2e_supplier`, copies `demo/app` to
 `127.0.0.1:8091`; once the builder workspace exists it adds the builder user.
 All passwords and secrets are fixed test values in `e2e/builder-env.ts`
 (`APX_GATEWAY_PASSWORD` / `APX_WORKSPACE_SECRET` match the Go tests). Psql
-comes from `$PSQL` or the PostgreSQL 17 default path. Teardown stops the server
-and drops `apx_e2e` with its roles `ws_demo` and `ws_builder` (the Go builder
-tests create `ws_builder` too, so do not run both at once, and the Go builder
-tests fail while it exists). `APX_E2E_KEEP=1` keeps them for debugging (the
+comes from `$PSQL` or the PostgreSQL 17 default path. Teardown, and a failed
+setup, stop the server and drop `apx_e2e` with its roles `ws_demo` and
+`ws_builder` (the Go builder tests create `ws_builder` too, so do not run both
+at once, and the Go builder tests fail while it exists; setup refuses to start
+when those roles exist without `apx_e2e`). `APX_E2E_KEEP=1` keeps them for debugging (the
 next run drops them); `APX_E2E_SKIP_WEB_BUILD=1` reuses the current
 `web/dist`. The repository's `demo/app` is never written.
 

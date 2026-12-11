@@ -31,6 +31,8 @@ export default defineConfig({
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
   },
+  // With one worker the projects run in this order: demo.spec.ts runs after the builder tests changed the app
+  // (P4_ITEM1 on the order form, pages 6-7, a nav entry); its assertions do not depend on those.
   projects: [
     { name: 'builder', testMatch: 'builder.spec.ts', use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 } } },
     { name: 'demo', testMatch: 'demo.spec.ts', use: { ...devices['Desktop Chrome'] } },
