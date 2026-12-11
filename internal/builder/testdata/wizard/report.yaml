@@ -1,0 +1,43 @@
+"no": 20
+alias: orders
+title: Orders
+mode: normal
+regions:
+  - static_id: main
+    type: report
+    title: Orders
+    source_type: table
+    source: orders
+    settings:
+      page_size: 25
+    columns:
+      - name: id
+        heading: Id
+        escape: true
+      - name: customer_id
+        heading: Customer id
+        escape: true
+      - name: title
+        heading: Title
+        escape: true
+      - name: price
+        heading: Price
+        format: number:2
+        escape: true
+      - name: qty
+        heading: Qty
+        escape: true
+      - name: due
+        heading: Due
+        format: date
+        escape: true
+      - name: created_at
+        heading: Created at
+        format: datetime
+        escape: true
+      - name: active
+        heading: Active
+        escape: true
+      - name: notes
+        heading: Notes
+        escape: true

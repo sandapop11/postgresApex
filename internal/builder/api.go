@@ -42,6 +42,7 @@ func (a *API) Mount(mux *http.ServeMux, guard func(h func(http.ResponseWriter, *
 		"GET ping":                 a.ping,
 		"GET app":                  a.getApp,
 		"GET page/{no}":            a.getPage,
+		"POST page":                a.postPage,
 		"PUT page/{no}":            a.putPage,
 		"DELETE page/{no}":         a.deletePage,
 		"GET page/{no}/references": a.getReferences,

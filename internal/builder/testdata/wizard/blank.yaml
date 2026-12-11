@@ -1,0 +1,8 @@
+"no": 20
+alias: orders
+title: Orders
+mode: normal
+regions:
+  - static_id: main
+    type: static
+    title: Orders

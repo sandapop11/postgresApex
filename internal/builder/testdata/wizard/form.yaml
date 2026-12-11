@@ -1,0 +1,104 @@
+"no": 20
+alias: orders
+title: Orders
+mode: normal
+regions:
+  - static_id: form
+    type: form
+    title: Orders
+    settings:
+      pk_column: id
+      table: orders
+items:
+  - name: P20_ID
+    region_static_id: form
+    type: hidden
+    source_type: column
+    source: id
+  - name: P20_CUSTOMER_ID
+    region_static_id: form
+    type: popup_lov
+    label: Customer id
+    source_type: column
+    source: customer_id
+    lov_name: customers
+  - name: P20_TITLE
+    region_static_id: form
+    type: text
+    label: Title
+    source_type: column
+    source: title
+    required: true
+  - name: P20_PRICE
+    region_static_id: form
+    type: number
+    label: Price
+    source_type: column
+    source: price
+    settings:
+      decimals: 2
+  - name: P20_QTY
+    region_static_id: form
+    type: number
+    label: Qty
+    source_type: column
+    source: qty
+  - name: P20_DUE
+    region_static_id: form
+    type: date
+    label: Due
+    source_type: column
+    source: due
+  - name: P20_CREATED_AT
+    region_static_id: form
+    type: date
+    label: Created at
+    source_type: column
+    source: created_at
+    settings:
+      with_time: true
+  - name: P20_ACTIVE
+    region_static_id: form
+    type: select
+    label: Active
+    source_type: column
+    source: active
+    lov_name: yes_no_bool
+    required: true
+  - name: P20_NOTES
+    region_static_id: form
+    type: text
+    label: Notes
+    source_type: column
+    source: notes
+buttons:
+  - static_id: CREATE
+    label: Create
+    hot: true
+    condition:
+      type: item_null
+      value: P20_ID
+  - static_id: SAVE
+    label: Save
+    hot: true
+    condition:
+      type: item_not_null
+      value: P20_ID
+processes:
+  - static_id: fetch
+    point: load
+    type: form_fetch
+    settings:
+      pk_column: id
+      pk_item: P20_ID
+      table: orders
+  - static_id: dml
+    point: submit
+    type: form_dml
+    settings:
+      create_button: CREATE
+      pk_column: id
+      pk_item: P20_ID
+      save_button: SAVE
+      table: orders
+    success_message: Saved
