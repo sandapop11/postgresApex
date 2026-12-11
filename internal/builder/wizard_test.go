@@ -45,6 +45,12 @@ func generated(t *testing.T, template string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the route writes normalized pages, so the goldens are normalized too
+	app := &meta.App{Pages: map[int]*meta.Page{}}
+	for _, p := range pages {
+		app.Pages[p.No] = p
+	}
+	yamlio.Normalize(app)
 	var out [][]byte
 	for _, p := range pages {
 		b, err := yamlio.EncodePage(p)
@@ -85,7 +91,7 @@ func TestGenerateLOVs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := lovs["customers"]; got == nil || got.SQL != "select name d, id r from customers order by 1" {
+	if got := lovs["customers"]; got == nil || got.SQL != `select "name" d, "id" r from "customers" order by 1` {
 		t.Fatalf("customers LOV = %+v", got)
 	}
 	if got := lovs["yes_no_bool"]; got == nil || got.Type != "static" || len(got.StaticValues) != 2 {
@@ -192,7 +198,52 @@ func TestWizardRoute(t *testing.T) {
 	if st, _ := s.call("POST", "page", body); st != 404 {
 		t.Fatalf("unknown table: status %d", st)
 	}
+	// files are canonical: equal to the encoding of the page as imported
+	l, err := yamlio.ReadFS(os.DirFS(s.e.appDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, no := range []int{20, 21} {
+		want, err := yamlio.EncodePage(l.App.Pages[no])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.file(l.PageFiles[no]); !bytes.Equal(got, want) {
+			t.Fatalf("page %d file is not canonical:\n%s\nwant:\n%s", no, got, want)
+		}
+	}
 	if errs := s.e.importErrors(); len(errs) != 0 {
 		t.Fatalf("import errors: %v", errs)
+	}
+}
+
+func TestGenerateQuotesLOVIdentifiers(t *testing.T) {
+	cols := []builder.Column{{Name: "id", Type: "integer", PK: true},
+		{Name: "item", Type: "integer", Nullable: true, FKTable: "Order Items", FKColumn: "Id"}}
+	fk := map[string][]builder.Column{"Order Items": {{Name: "Id", Type: "integer", PK: true}, {Name: "Name", Type: "text"}}}
+	_, lovs, err := builder.Generate(wizardReq("form"), cols, fk, &meta.App{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `select "Name" d, "Id" r from "Order Items" order by 1`
+	if got := lovs["Order Items"]; got == nil || got.SQL != want {
+		t.Fatalf("LOV = %+v, want SQL %s", got, want)
+	}
+}
+
+func TestWizardQuotedLOVValidates(t *testing.T) {
+	s := newSession(t)
+	s.e.exec("set role " + s.e.target.Schema + `; create table "Order Items" ("Id" int primary key, "Name" text not null);
+		create table orders (id int primary key, item int references "Order Items"("Id"));
+		reset role`)
+	s.mustCall("POST", "page", map[string]any{"template": "form", "no": 30, "alias": "o", "title": "O",
+		"table": "orders", "create_lovs": true})
+	lovs := s.mustCall("GET", "app", nil)["lovs"].(map[string]any)
+	lov, ok := lovs["Order Items"].(map[string]any)
+	if !ok {
+		t.Fatalf("lovs = %v", lovs)
+	}
+	if out := s.validate(lov["sql"].(string)); out["ok"] != true {
+		t.Fatalf("LOV sql %v does not validate: %v", lov["sql"], out)
 	}
 }

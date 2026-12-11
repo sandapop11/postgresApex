@@ -4,5 +4,8 @@ title: Orders
 mode: normal
 regions:
   - static_id: main
+    seq: 10
     type: static
     title: Orders
+    col_span: 12
+    source_type: none

@@ -13,6 +13,8 @@ import (
 	"apx/internal/auth"
 	"apx/internal/meta"
 	"apx/internal/yamlio"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // WizardRequest is the create-page wizard input. FormNo/FormAlias are used by
@@ -122,6 +124,10 @@ func Generate(req WizardRequest, cols []Column, fkCols map[string][]Column, app 
 	return pages, lovs, nil
 }
 
+// quoteIdent quotes a SQL identifier (always, so mixed-case, reserved and
+// special-character names stay valid).
+func quoteIdent(name string) string { return pgx.Identifier{name}.Sanitize() }
+
 func itemName(no int, col string) string { return fmt.Sprintf("P%d_%s", no, strings.ToUpper(col)) }
 
 // heading turns a column name into a header: "order_date" -> "Order date".
@@ -188,7 +194,7 @@ func fkLOV(c Column, fkCols map[string][]Column) *meta.LOV {
 		}
 	}
 	return &meta.LOV{Name: c.FKTable, Type: "sql",
-		SQL: fmt.Sprintf("select %s d, %s r from %s order by 1", display, c.FKColumn, c.FKTable)}
+		SQL: fmt.Sprintf("select %s d, %s r from %s order by 1", quoteIdent(display), quoteIdent(c.FKColumn), quoteIdent(c.FKTable))}
 }
 
 func formPage(req WizardRequest, title string, no int, mode string, parent int, cols []Column, pk string,
@@ -197,6 +203,8 @@ func formPage(req WizardRequest, title string, no int, mode string, parent int, 
 	p.Regions = []meta.Region{{StaticID: formRegionID, Type: "form", Title: title,
 		Settings: map[string]any{"table": req.Table, "pk_column": pk}}}
 	pkItem := itemName(no, pk)
+	// An LOV is only created when the app lacks one of that name: an existing
+	// one (e.g. a hand-made yes_no_bool) is reused as is, by design.
 	addLOV := func(name string, lov *meta.LOV) {
 		if _, has := app.LOVs[name]; !has && req.CreateLOVs {
 			lovs[name] = lov
@@ -285,6 +293,7 @@ func (a *API) postPage(w http.ResponseWriter, r *http.Request, sess *auth.Sessio
 			return nil, nil, err
 		}
 		var changes []appdir.FileChange
+		files := map[int]string{}
 		nos = nos[:0]
 		for _, p := range pages {
 			if _, taken := l.App.Pages[p.No]; taken {
@@ -296,11 +305,7 @@ func (a *API) postPage(w http.ResponseWriter, r *http.Request, sess *auth.Sessio
 					return nil, nil, invalid(fmt.Errorf("file %s already holds page %d", f, other))
 				}
 			}
-			data, err := yamlio.EncodePage(p)
-			if err != nil {
-				return nil, nil, err
-			}
-			changes = append(changes, appdir.FileChange{Path: file, Data: data})
+			files[p.No] = file
 			nos = append(nos, p.No)
 		}
 		for _, p := range pages {
@@ -321,6 +326,14 @@ func (a *API) postPage(w http.ResponseWriter, r *http.Request, sess *auth.Sessio
 		}
 		if err := settle(l.App); err != nil {
 			return nil, nil, err
+		}
+		// Encode after settle, from the normalized pages the import will see.
+		for _, p := range pages {
+			data, err := yamlio.EncodePage(l.App.Pages[p.No])
+			if err != nil {
+				return nil, nil, err
+			}
+			changes = append(changes, appdir.FileChange{Path: files[p.No], Data: data})
 		}
 		if len(lovs) > 0 {
 			data, err := yamlio.EncodeApp(l.App)

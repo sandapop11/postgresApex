@@ -4,8 +4,10 @@ title: Orders
 mode: normal
 regions:
   - static_id: main
+    seq: 10
     type: grid
     title: Orders
+    col_span: 12
     source_type: table
     source: orders
     settings:
@@ -13,32 +15,41 @@ regions:
       page_size: 25
     columns:
       - name: id
+        seq: 10
         heading: Id
         escape: true
       - name: customer_id
+        seq: 20
         heading: Customer id
         escape: true
       - name: title
+        seq: 30
         heading: Title
         escape: true
       - name: price
+        seq: 40
         heading: Price
         format: number:2
         escape: true
       - name: qty
+        seq: 50
         heading: Qty
         escape: true
       - name: due
+        seq: 60
         heading: Due
         format: date
         escape: true
       - name: created_at
+        seq: 70
         heading: Created at
         format: datetime
         escape: true
       - name: active
+        seq: 80
         heading: Active
         escape: true
       - name: notes
+        seq: 90
         heading: Notes
         escape: true

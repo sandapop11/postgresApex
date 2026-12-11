@@ -4,14 +4,17 @@ title: Orders
 mode: normal
 regions:
   - static_id: main
+    seq: 10
     type: report
     title: Orders
+    col_span: 12
     source_type: table
     source: orders
     settings:
       page_size: 25
     columns:
       - name: id
+        seq: 10
         heading: Id
         link:
           page: 21
@@ -19,34 +22,43 @@ regions:
             P21_ID: '#id#'
         escape: true
       - name: customer_id
+        seq: 20
         heading: Customer id
         escape: true
       - name: title
+        seq: 30
         heading: Title
         escape: true
       - name: price
+        seq: 40
         heading: Price
         format: number:2
         escape: true
       - name: qty
+        seq: 50
         heading: Qty
         escape: true
       - name: due
+        seq: 60
         heading: Due
         format: date
         escape: true
       - name: created_at
+        seq: 70
         heading: Created at
         format: datetime
         escape: true
       - name: active
+        seq: 80
         heading: Active
         escape: true
       - name: notes
+        seq: 90
         heading: Notes
         escape: true
 buttons:
   - static_id: CREATE
+    seq: 10
     label: Create
     action: redirect
     target:
@@ -55,11 +67,14 @@ buttons:
     hot: true
 dynamic_actions:
   - static_id: dialog_closed
+    seq: 10
     event: dialog_closed
     selector:
       type: page
     actions:
-      - action: refresh
+      - seq: 10
+        branch: "true"
+        action: refresh
         settings:
           regions:
             - main
@@ -71,18 +86,23 @@ mode: modal
 parent_page: 20
 regions:
   - static_id: form
+    seq: 10
     type: form
     title: Orders form
+    col_span: 12
+    source_type: none
     settings:
       pk_column: id
       table: orders
 items:
   - name: P21_ID
+    seq: 10
     region_static_id: form
     type: hidden
     source_type: column
     source: id
   - name: P21_CUSTOMER_ID
+    seq: 20
     region_static_id: form
     type: popup_lov
     label: Customer id
@@ -90,6 +110,7 @@ items:
     source: customer_id
     lov_name: customers
   - name: P21_TITLE
+    seq: 30
     region_static_id: form
     type: text
     label: Title
@@ -97,6 +118,7 @@ items:
     source: title
     required: true
   - name: P21_PRICE
+    seq: 40
     region_static_id: form
     type: number
     label: Price
@@ -105,18 +127,21 @@ items:
     settings:
       decimals: 2
   - name: P21_QTY
+    seq: 50
     region_static_id: form
     type: number
     label: Qty
     source_type: column
     source: qty
   - name: P21_DUE
+    seq: 60
     region_static_id: form
     type: date
     label: Due
     source_type: column
     source: due
   - name: P21_CREATED_AT
+    seq: 70
     region_static_id: form
     type: date
     label: Created at
@@ -125,6 +150,7 @@ items:
     settings:
       with_time: true
   - name: P21_ACTIVE
+    seq: 80
     region_static_id: form
     type: select
     label: Active
@@ -133,6 +159,7 @@ items:
     lov_name: yes_no_bool
     required: true
   - name: P21_NOTES
+    seq: 90
     region_static_id: form
     type: text
     label: Notes
@@ -140,19 +167,24 @@ items:
     source: notes
 buttons:
   - static_id: CREATE
+    seq: 10
     label: Create
+    action: submit
     hot: true
     condition:
       type: item_null
       value: P21_ID
   - static_id: SAVE
+    seq: 20
     label: Save
+    action: submit
     hot: true
     condition:
       type: item_not_null
       value: P21_ID
 processes:
   - static_id: fetch
+    seq: 10
     point: load
     type: form_fetch
     settings:
@@ -160,6 +192,7 @@ processes:
       pk_item: P21_ID
       table: orders
   - static_id: dml
+    seq: 20
     point: submit
     type: form_dml
     settings:
@@ -170,5 +203,6 @@ processes:
       table: orders
     success_message: Saved
   - static_id: close
+    seq: 30
     point: submit
     type: close_dialog

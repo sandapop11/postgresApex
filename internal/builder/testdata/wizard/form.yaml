@@ -4,18 +4,23 @@ title: Orders
 mode: normal
 regions:
   - static_id: form
+    seq: 10
     type: form
     title: Orders
+    col_span: 12
+    source_type: none
     settings:
       pk_column: id
       table: orders
 items:
   - name: P20_ID
+    seq: 10
     region_static_id: form
     type: hidden
     source_type: column
     source: id
   - name: P20_CUSTOMER_ID
+    seq: 20
     region_static_id: form
     type: popup_lov
     label: Customer id
@@ -23,6 +28,7 @@ items:
     source: customer_id
     lov_name: customers
   - name: P20_TITLE
+    seq: 30
     region_static_id: form
     type: text
     label: Title
@@ -30,6 +36,7 @@ items:
     source: title
     required: true
   - name: P20_PRICE
+    seq: 40
     region_static_id: form
     type: number
     label: Price
@@ -38,18 +45,21 @@ items:
     settings:
       decimals: 2
   - name: P20_QTY
+    seq: 50
     region_static_id: form
     type: number
     label: Qty
     source_type: column
     source: qty
   - name: P20_DUE
+    seq: 60
     region_static_id: form
     type: date
     label: Due
     source_type: column
     source: due
   - name: P20_CREATED_AT
+    seq: 70
     region_static_id: form
     type: date
     label: Created at
@@ -58,6 +68,7 @@ items:
     settings:
       with_time: true
   - name: P20_ACTIVE
+    seq: 80
     region_static_id: form
     type: select
     label: Active
@@ -66,6 +77,7 @@ items:
     lov_name: yes_no_bool
     required: true
   - name: P20_NOTES
+    seq: 90
     region_static_id: form
     type: text
     label: Notes
@@ -73,19 +85,24 @@ items:
     source: notes
 buttons:
   - static_id: CREATE
+    seq: 10
     label: Create
+    action: submit
     hot: true
     condition:
       type: item_null
       value: P20_ID
   - static_id: SAVE
+    seq: 20
     label: Save
+    action: submit
     hot: true
     condition:
       type: item_not_null
       value: P20_ID
 processes:
   - static_id: fetch
+    seq: 10
     point: load
     type: form_fetch
     settings:
@@ -93,6 +110,7 @@ processes:
       pk_item: P20_ID
       table: orders
   - static_id: dml
+    seq: 20
     point: submit
     type: form_dml
     settings:
