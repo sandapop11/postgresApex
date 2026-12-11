@@ -70,6 +70,8 @@ type ClientItem struct {
 	Format         string         `json:"format,omitempty"`
 	Settings       map[string]any `json:"settings"`
 	LOV            []meta.LOVRow  `json:"lov,omitempty"`
+	ColSpan        int            `json:"col_span,omitempty"`
+	NewRow         bool           `json:"new_row,omitempty"`
 }
 
 type ClientButton struct {
@@ -467,7 +469,7 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 		}
 		ci := ClientItem{Name: it.Name, Seq: it.Seq, RegionStaticID: it.RegionStaticID, Type: it.Type,
 			Label: it.Label, DefaultValue: it.DefaultValue, LOVName: it.LOVName, Required: it.Required,
-			Format: it.Format, Settings: clientSettings(it.Settings)}
+			Format: it.Format, Settings: clientSettings(it.Settings), ColSpan: it.ColSpan, NewRow: it.NewRow}
 		if l := p.app.LOVs[it.LOVName]; l != nil && l.Type == "static" {
 			ci.LOV = l.StaticValues
 		}

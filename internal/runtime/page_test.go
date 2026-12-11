@@ -58,6 +58,9 @@ func TestRenderFormFetch(t *testing.T) {
 	if karat == nil || len(karat.LOV) != 2 || karat.LOV[1].Return != "24" {
 		t.Fatalf("static LOV not attached: %+v", karat)
 	}
+	if karat.ColSpan != 4 || !karat.NewRow {
+		t.Fatalf("ClientItem layout = %d/%v, want 4/true", karat.ColSpan, karat.NewRow)
+	}
 }
 
 func TestRenderPermissions(t *testing.T) {

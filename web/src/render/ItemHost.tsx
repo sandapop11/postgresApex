@@ -1,5 +1,6 @@
-import { Alert, Input, SimpleGrid } from '@mantine/core'
+import { Alert, Grid, Input } from '@mantine/core'
 import type { ClientItem, ClientRegion } from '../api/types'
+import { layoutItems } from './itemLayout'
 import { usePage } from './PageView'
 import { getItem } from './registry'
 
@@ -38,8 +39,16 @@ export function RegionItems({ region }: { region: ClientRegion }) {
   const n = Number(region.settings.columns)
   const cols = Number.isInteger(n) && n >= 1 ? n : 2
   return (
-    <SimpleGrid cols={{ base: 1, sm: cols }}>
-      {items.map((i) => <ItemHost key={i.name} item={i} />)}
-    </SimpleGrid>
+    <>
+      {layoutItems(items, cols).map((row, r) => (
+        <Grid key={r}>
+          {row.map(({ item, span }) => (
+            <Grid.Col key={item.name} span={{ base: 12, sm: span }}>
+              <ItemHost item={item} />
+            </Grid.Col>
+          ))}
+        </Grid>
+      ))}
+    </>
   )
 }

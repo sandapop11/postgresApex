@@ -183,3 +183,48 @@ func TestBuiltinItemNamesRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestItemLayoutRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	tdb := setup(t)
+	page := "no: 1\nitems:\n  - {name: P1_A, type: text, col_span: 4, new_row: true}\n  - {name: P1_B, type: text}\n"
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", writeApp(t, page)); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := yamlio.ExportDir(ctx, tdb.Admin, "demo", 200, out); err != nil {
+		t.Fatal(err)
+	}
+	app, err := yamlio.ReadDir(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := app.Pages[1].Items
+	if items[0].ColSpan != 4 || !items[0].NewRow {
+		t.Fatalf("item A = %+v", items[0])
+	}
+	if items[1].ColSpan != 0 || items[1].NewRow {
+		t.Fatalf("item B = %+v", items[1])
+	}
+	files, _ := filepath.Glob(filepath.Join(out, "pages", "*.yaml"))
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "col_span"); n != 1 {
+		t.Fatalf("col_span appears %d times in export, want 1:\n%s", n, raw)
+	}
+	if n := strings.Count(string(raw), "new_row"); n != 1 {
+		t.Fatalf("new_row appears %d times in export, want 1:\n%s", n, raw)
+	}
+}
+
+func TestItemColSpanRange(t *testing.T) {
+	for _, v := range []string{"13", "-1"} {
+		page := "no: 1\nitems:\n  - {name: P1_A, type: text, col_span: " + v + "}\n"
+		_, err := yamlio.ReadDir(writeApp(t, page))
+		if err == nil || !strings.Contains(err.Error(), "col_span") {
+			t.Errorf("col_span %s: err = %v", v, err)
+		}
+	}
+}

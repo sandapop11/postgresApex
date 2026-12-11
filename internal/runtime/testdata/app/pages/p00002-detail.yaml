@@ -29,7 +29,7 @@ items:
   - {name: P2_ID, type: hidden, region_static_id: info, source_type: column, source: id}
   - {name: P2_NAME, type: text, label: Name, region_static_id: info, source_type: column, source: name}
   - {name: P2_SECRET, type: number, label: Secret, region_static_id: info, source_type: column, source: secret, auth_key: CostPrice_View}
-  - {name: P2_KARAT, type: select, label: Karat, lov_name: karat, region_static_id: info, default_value: "22"}
+  - {name: P2_KARAT, type: select, label: Karat, lov_name: karat, region_static_id: info, default_value: "22", col_span: 4, new_row: true}
   - {name: P2_LOADED_BY, type: display_only, label: Loaded by, region_static_id: info}
 computations:
   - {static_id: who, item_name: P2_LOADED_BY, point: load, type: sql, expression: "select apx_api.v('APP_USER') || ' via ' || coalesce(:P2_ID, '-')"}

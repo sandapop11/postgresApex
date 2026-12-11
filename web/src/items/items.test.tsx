@@ -240,5 +240,5 @@ it('field errors from the store render under the item', async () => {
 it('settings.columns overrides the default 2-column grid', async () => {
   formSettings = { columns: 3 }
   await show([item('P_A', 'text', { label: 'Name' })])
-  expect(document.body.innerHTML).toContain('--sg-cols:3;')
+  expect(document.body.innerHTML).toContain('--col-flex-basis:33.33')
 })

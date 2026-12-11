@@ -158,6 +158,8 @@ type Item struct {
 	Settings       map[string]any `json:"settings" yaml:"settings,omitempty" db:"settings"`
 	Condition      *Condition     `json:"condition" yaml:"condition,omitempty" db:"condition"`
 	AuthKey        string         `json:"auth_key" yaml:"auth_key,omitempty" db:"auth_key"`
+	ColSpan        int            `json:"col_span" yaml:"col_span,omitempty" db:"col_span"`
+	NewRow         bool           `json:"new_row" yaml:"new_row,omitempty" db:"new_row"`
 }
 
 type Button struct {

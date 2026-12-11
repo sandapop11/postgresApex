@@ -135,7 +135,7 @@ func LoadApp(ctx context.Context, q Querier, workspace string, appID int) (*App,
 	}
 	items, err := queryAll[itemRow](ctx, q, `
 		select page_no, name, seq, region_static_id, type, label, source_type, source, default_value,
-		       lov_name, required, format, settings, condition, auth_key
+		       lov_name, required, format, settings, condition, auth_key, col_span, new_row
 		from apx.item where app_id = $1 order by page_no, seq, name`, appID)
 	if err != nil {
 		return nil, err

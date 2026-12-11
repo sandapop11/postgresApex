@@ -63,6 +63,8 @@ export interface ClientItem {
   format?: string
   settings: Record<string, unknown>
   lov?: LOVRow[]
+  col_span?: number
+  new_row?: boolean
 }
 
 export interface ClientButton {
