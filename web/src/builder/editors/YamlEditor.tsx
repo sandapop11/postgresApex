@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Group, Loader, Modal, Stack, Text } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import CodeMirror from '@uiw/react-codemirror'
@@ -14,15 +14,17 @@ const extensions = [yaml()]
 export default function YamlEditor(_props: RegionProps) {
   const { values, closeDialog } = usePage()
   const path = values.P6_PATH ?? ''
-  const file = useQuery({ queryKey: ['builder', 'file', path], queryFn: () => builderApi.file(path), enabled: path !== '', retry: false, gcTime: 0, staleTime: 0 })
+  const file = useQuery({ queryKey: ['builder', 'file', path], queryFn: () => builderApi.file(path), enabled: path !== '', retry: false, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false })
   const [content, setContent] = useState<string | null>(null)
   const [hash, setHash] = useState('')
   const [saving, setSaving] = useState(false)
   const [stale, setStale] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Content and hash come from the first load and from an explicit Reload only, never from a background refetch.
+  const seeded = useRef(false)
   useEffect(() => {
-    if (file.data) { setContent(file.data.content); setHash(file.data.hash) }
+    if (file.data && !seeded.current) { seeded.current = true; setContent(file.data.content); setHash(file.data.hash) }
   }, [file.data])
 
   if (path === '') return <Alert color="red">No file selected.</Alert>

@@ -12,7 +12,7 @@ import type { BuilderApp } from '../types'
  */
 export function useAppDoc<T>(pick: (app: BuilderApp) => T, persist: (draft: T, baseHash: string) => Promise<{ hash: string }>, what: string) {
   const qc = useQueryClient()
-  const app = useQuery({ queryKey: BUILDER_APP_KEY, queryFn: builderApi.app, retry: false })
+  const app = useQuery({ queryKey: BUILDER_APP_KEY, queryFn: builderApi.app, retry: false, refetchOnWindowFocus: false })
   const [draft, setDraftState] = useState<T | null>(null)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)

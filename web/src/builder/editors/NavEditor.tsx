@@ -21,7 +21,34 @@ export function newNavId(nav: NavEntry[]): string {
 export const renumber = (nav: NavEntry[]): NavEntry[] => nav.map((n, i) => ({ ...n, seq: (i + 1) * 10 }))
 
 type Kind = 'none' | 'page' | 'url'
-const kindOf = (t?: Nav | null): Kind => (t?.url !== undefined && t.url !== '' ? 'url' : t?.page !== undefined ? 'page' : 'none')
+const kindOf = (t?: Nav | null): Kind => (t?.url !== undefined ? 'url' : t?.page !== undefined ? 'page' : 'none')
+
+/** static ids of `id` and everything below it. */
+export function subtreeIds(nav: NavEntry[], id: string): Set<string> {
+  const out = new Set([id])
+  for (let grew = true; grew;) {
+    grew = false
+    for (const n of nav) if (n.parent_static_id && out.has(n.parent_static_id) && !out.has(n.static_id)) { out.add(n.static_id); grew = true }
+  }
+  return out
+}
+
+/** The first problem that blocks saving (missing parent, parent cycle, empty label), or ''. */
+export function navProblem(nav: NavEntry[]): string {
+  const ids = new Set(nav.map((n) => n.static_id))
+  for (const n of nav) {
+    if (n.label.trim() === '') return 'Every entry needs a label.'
+    const p = n.parent_static_id ?? ''
+    if (p === '') continue
+    if (!ids.has(p)) return `Entry ${n.static_id} has a parent (${p}) that does not exist.`
+    const seen = new Set([n.static_id])
+    for (let cur: string = p; cur !== ''; cur = nav.find((x) => x.static_id === cur)?.parent_static_id ?? '') {
+      if (seen.has(cur)) return `Entry ${n.static_id} is part of a parent cycle.`
+      seen.add(cur)
+    }
+  }
+  return ''
+}
 
 function Row({ entry, nav, pages, authKeys, index, onChange, onRemove, onMove }: {
   entry: NavEntry; nav: NavEntry[]; pages: PageInfo[]; authKeys: string[]; index: number
@@ -47,7 +74,7 @@ function Row({ entry, nav, pages, authKeys, index, onChange, onRemove, onMove }:
         {kind === 'url' && (
           <TextInput label="URL" aria-label={`URL ${sid}`} value={entry.target?.url ?? ''} onChange={(e) => onChange({ target: { url: e.currentTarget.value } })} />
         )}
-        <NativeSelect label="Parent" aria-label={`Parent ${sid}`} data={[{ value: '', label: '(top level)' }, ...nav.filter((n) => n.static_id !== sid).map((n) => ({ value: n.static_id, label: n.static_id }))]}
+        <NativeSelect label="Parent" aria-label={`Parent ${sid}`} data={[{ value: '', label: '(top level)' }, ...nav.filter((n) => !subtreeIds(nav, sid).has(n.static_id)).map((n) => ({ value: n.static_id, label: n.static_id }))]}
           value={entry.parent_static_id ?? ''} onChange={(e) => onChange({ parent_static_id: e.currentTarget.value })} />
         <NativeSelect label="Auth key" aria-label={`Auth key ${sid}`} data={['', ...authKeys]} value={entry.auth_key ?? ''} onChange={(e) => onChange({ auth_key: e.currentTarget.value })} />
         <Button size="compact-sm" variant="default" aria-label={`Move ${sid} up`} disabled={index === 0} onClick={() => onMove(index - 1)}>Up</Button>
@@ -77,7 +104,7 @@ export default function NavEditor({ region }: RegionProps) {
     if (!e.over || e.active.id === e.over.id) return
     move(nav.findIndex((n) => n.static_id === e.active.id), nav.findIndex((n) => n.static_id === e.over!.id))
   }
-  const missing = nav.some((n) => n.label.trim() === '')
+  const problem = navProblem(nav)
 
   return (
     <Paper withBorder p="md">
@@ -85,11 +112,11 @@ export default function NavEditor({ region }: RegionProps) {
         <Title order={4}>{region.title || 'Navigation'}</Title>
         <Group gap="xs">
           <Button variant="default" onClick={() => doc.setDraft([...nav, { static_id: newNavId(nav), label: 'New entry', target: null }])}>Add entry</Button>
-          <Button disabled={!doc.dirty || missing} loading={doc.saving} onClick={() => { void doc.save(renumber(nav)) }}>Save</Button>
+          <Button disabled={!doc.dirty || problem !== ''} loading={doc.saving} onClick={() => { void doc.save(renumber(nav)) }}>Save</Button>
         </Group>
       </Group>
       <SaveDialogs stale={doc.stale} error={doc.error} onReload={() => { void doc.reload() }} onCancel={doc.dismissStale} onDismissError={doc.dismissError} />
-      {missing && <Alert color="yellow" p="xs" mb="xs">Every entry needs a label.</Alert>}
+      {problem && <Alert color="yellow" p="xs" mb="xs">{problem}</Alert>}
       {nav.length === 0 && <Text size="sm" c="dimmed">No navigation entries.</Text>}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={nav.map((n) => n.static_id)} strategy={verticalListSortingStrategy}>
