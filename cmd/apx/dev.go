@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"apx/internal/appdir"
 	"apx/internal/config"
 	"apx/internal/httpapi"
 	"apx/internal/meta"
-	"apx/internal/yamlio"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -45,17 +45,19 @@ func dev(ctx context.Context, cfg config.Config, ws, dir string) error {
 	defer cancel()
 	return serve(ctx, cfg, func(cache *meta.Cache) (*httpapi.DevEvents, error) {
 		events := httpapi.NewDevEvents()
-		reimport := func() {
-			id, err := yamlio.ImportDir(ctx, admin, ws, dir)
-			if err != nil {
+		d := &appdir.Dir{
+			Path: dir, Workspace: ws, Admin: admin,
+			OnImport: func(id int) {
+				cache.Invalidate(id)
+				fmt.Printf("apx dev: imported app %d into %s\n", id, ws)
+				events.Publish("reload", strconv.Itoa(id))
+			},
+			OnError: func(err error) {
 				fmt.Fprintf(os.Stderr, "apx dev: import failed: %v\n", err)
 				events.Publish("error", err.Error())
-				return
-			}
-			cache.Invalidate(id)
-			fmt.Printf("apx dev: imported app %d into %s\n", id, ws)
-			events.Publish("reload", strconv.Itoa(id))
+			},
 		}
+		reimport := func() { _ = d.Reimport(ctx) }
 		reimport()
 		if err := startWatch(ctx, dir, devDebounce, reimport); err != nil {
 			return nil, fmt.Errorf("watch %s: %w", dir, err)
