@@ -1,0 +1,148 @@
+import { useDraggable, useDroppable, type Active, type CollisionDetection, type Over, pointerWithin } from '@dnd-kit/core'
+import type { CSSProperties, Dispatch, ReactNode } from 'react'
+import { Box, Group, Text } from '@mantine/core'
+import { layoutItems } from '../../render/itemLayout'
+import type { DesignerAction, Kind, Sel } from '../state/designer'
+import type { Button, Item, Page, Region } from '../types'
+
+/** What a drag carries: a palette entry (creates) or an existing canvas component (moves). */
+export type DragData =
+  | { from: 'palette'; kind: Exclude<Kind, 'page'>; type: string }
+  | { from: 'canvas'; kind: 'region' | 'item' | 'button'; id: string }
+/** Where a drop lands: inside `regionId` ('' = page root) at `index` (omitted = end). */
+export interface DropData { regionId: string; index?: number }
+
+const bySeq = <T extends { seq?: number }>(a: T, b: T) => (a.seq ?? 0) - (b.seq ?? 0)
+
+/** Translates a finished drag into a designer action (or null when the drop is not allowed). */
+export function dropAction(active: Active | null, over: Over | null): DesignerAction | null {
+  const drag = active?.data.current as DragData | undefined
+  const drop = over?.data.current as DropData | undefined
+  if (!drag || !drop) return null
+  if (drag.from === 'palette') {
+    if (drag.kind === 'region') return { type: 'add', kind: 'region', componentType: drag.type, ...(drop.regionId ? { regionId: drop.regionId } : {}), index: drop.index }
+    if (drag.kind === 'item' || drag.kind === 'button') {
+      return drop.regionId ? { type: 'add', kind: drag.kind, componentType: drag.type, regionId: drop.regionId, index: drop.index } : null
+    }
+    return null
+  }
+  if (drag.kind !== 'region' && !drop.regionId) return null
+  return { type: 'move', kind: drag.kind, id: drag.id, regionId: drop.regionId, index: drop.index ?? 9999 }
+}
+
+/** Pointer-based, innermost droppable first (regions nest, so the default "largest overlap" picks the wrong one). */
+export const innermostCollision: CollisionDetection = (args) => {
+  const area = (id: string | number) => {
+    const r = args.droppableRects.get(id)
+    return r ? r.width * r.height : Infinity
+  }
+  return pointerWithin(args).sort((a, b) => area(a.id) - area(b.id))
+}
+
+interface Ctx {
+  page: Page
+  selected: Sel | null
+  select: (sel: Sel) => void
+}
+
+function useBox(id: string, drag: DragData, drop: DropData) {
+  const d = useDraggable({ id: `cmp:${id}`, data: drag })
+  const o = useDroppable({ id: `drop:${id}`, data: drop })
+  const ref = (el: HTMLElement | null) => { d.setNodeRef(el); o.setNodeRef(el) }
+  return { ref, dragProps: { ...d.listeners, ...d.attributes }, dragging: d.isDragging, over: o.isOver }
+}
+
+const outline = (selected: boolean, over: boolean, dragging: boolean): CSSProperties => ({
+  outline: selected ? '2px solid var(--mantine-color-blue-6)' : over ? '2px dashed var(--mantine-color-blue-4)' : '1px solid var(--mantine-color-gray-4)',
+  opacity: dragging ? 0.4 : 1,
+  cursor: 'pointer',
+})
+
+function ItemBox({ item, span, first, index, ctx }: { item: Item; span: number; first: boolean; index: number; ctx: Ctx }) {
+  const regionId = item.region_static_id ?? ''
+  const b = useBox(`item:${item.name}`, { from: 'canvas', kind: 'item', id: item.name }, { regionId, index })
+  const selected = ctx.selected?.kind === 'item' && ctx.selected.id === item.name
+  return (
+    <Box
+      ref={b.ref} {...b.dragProps} data-testid={`item-${item.name}`} data-span={span} data-selected={selected}
+      p={4} bg="white" style={{ ...outline(selected, b.over, b.dragging), gridColumn: first ? `1 / span ${span}` : `span ${span}` }}
+      onClick={(e) => { e.stopPropagation(); ctx.select({ kind: 'item', id: item.name }) }}
+    >
+      <Text size="xs" fw={600} truncate>{item.label || item.name}</Text>
+      <Text size="xs" c="dimmed" truncate>{item.type}</Text>
+    </Box>
+  )
+}
+
+function ButtonBox({ button, index, ctx }: { button: Button; index: number; ctx: Ctx }) {
+  const b = useBox(`button:${button.static_id}`, { from: 'canvas', kind: 'button', id: button.static_id }, { regionId: button.region_static_id ?? '', index })
+  const selected = ctx.selected?.kind === 'button' && ctx.selected.id === button.static_id
+  return (
+    <Box
+      ref={b.ref} {...b.dragProps} data-testid={`button-${button.static_id}`} data-selected={selected}
+      px="xs" py={2} bg="gray.1" style={outline(selected, b.over, b.dragging)}
+      onClick={(e) => { e.stopPropagation(); ctx.select({ kind: 'button', id: button.static_id }) }}
+    >
+      <Text size="xs">{button.label || button.static_id}</Text>
+    </Box>
+  )
+}
+
+function Grid({ children }: { children: ReactNode }) {
+  return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 6 }}>{children}</div>
+}
+
+function RegionBox({ region, ctx }: { region: Region; ctx: Ctx }) {
+  const { page } = ctx
+  const id = region.static_id
+  const b = useBox(`region:${id}`, { from: 'canvas', kind: 'region', id }, { regionId: id })
+  const selected = ctx.selected?.kind === 'region' && ctx.selected.id === id
+  const span = region.col_span || 12
+  const items = (page.items ?? []).filter((i) => i.region_static_id === id).sort(bySeq)
+  const index = new Map(items.map((i, n) => [i, n]))
+  const columns = Number((region.settings as { columns?: unknown } | undefined)?.columns) || 2
+  const buttons = (page.buttons ?? []).filter((x) => x.region_static_id === id).sort(bySeq)
+  const children = (page.regions ?? []).filter((r) => r.parent_static_id === id).sort(bySeq)
+  return (
+    <Box
+      ref={b.ref} data-testid={`region-${id}`} data-span={span} data-selected={selected}
+      p="xs" bg="gray.0" style={{ ...outline(selected, b.over, b.dragging), gridColumn: `span ${span}` }}
+      onClick={(e) => { e.stopPropagation(); ctx.select({ kind: 'region', id }) }}
+    >
+      <Group gap="xs" mb={4} {...b.dragProps} style={{ cursor: 'grab' }}>
+        <Text size="xs" fw={700}>{region.title || id}</Text>
+        <Text size="xs" c="dimmed">{region.type}</Text>
+      </Group>
+      {items.length > 0 && (
+        <Grid>
+          {layoutItems(items, columns).flatMap((row) =>
+            row.map(({ item, span: s }, n) => <ItemBox key={item.name} item={item} span={s} first={n === 0} index={index.get(item)!} ctx={ctx} />),
+          )}
+        </Grid>
+      )}
+      {children.length > 0 && <Grid>{children.map((r) => <RegionBox key={r.static_id} region={r} ctx={ctx} />)}</Grid>}
+      {buttons.length > 0 && (
+        <Group gap={4} mt={6} data-testid={`buttons-${id}`}>
+          {buttons.map((x, n) => <ButtonBox key={x.static_id} button={x} index={n} ctx={ctx} />)}
+        </Group>
+      )}
+    </Box>
+  )
+}
+
+/** The page as boxes: regions in a 12-column grid, items laid out by layoutItems, buttons in a strip at the region's bottom. */
+export function Canvas({ page, selected, dispatch }: { page: Page; selected: Sel | null; dispatch: Dispatch<DesignerAction> }) {
+  const root = useDroppable({ id: 'drop:root', data: { regionId: '' } satisfies DropData })
+  const ctx: Ctx = { page, selected, select: (sel) => dispatch({ type: 'select', sel }) }
+  const top = (page.regions ?? []).filter((r) => !r.parent_static_id).sort(bySeq)
+  return (
+    <Box
+      ref={root.setNodeRef} data-testid="canvas" p="xs" mih={300}
+      style={root.isOver ? { background: 'var(--mantine-color-blue-0)' } : undefined}
+      onClick={() => dispatch({ type: 'select', sel: { kind: 'page', id: '' } })}
+    >
+      <Grid>{top.map((r) => <RegionBox key={r.static_id} region={r} ctx={ctx} />)}</Grid>
+      {top.length === 0 && <Text c="dimmed" size="sm">Drag a region from the palette here.</Text>}
+    </Box>
+  )
+}

@@ -19,3 +19,4 @@ registerRegion('json_form', JsonFormRegion)
 
 // Builder regions load on first use (see src/builder).
 registerRegion('builder_page_list', lazyRegion(() => import('../builder/PageListRegion')))
+registerRegion('builder_page_designer', lazyRegion(() => import('../builder/designer/PageDesigner')))
