@@ -1,9 +1,9 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MantineProvider } from '@mantine/core'
 import { DndContext } from '@dnd-kit/core'
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Page } from '../types'
-import { Canvas } from './Canvas'
+import { Canvas, dropAction } from './Canvas'
 
 const page: Page = {
   no: 1,
@@ -40,4 +40,23 @@ it('Canvas places items in rows by col_span and new_row', () => {
   expect(screen.getByTestId('button-GO')).toBeTruthy()
   fireEvent.click(screen.getByTestId('item-A'))
   expect(dispatch).toHaveBeenCalledWith({ type: 'select', sel: { kind: 'item', id: 'A' } })
+})
+
+const act = (data: object) => ({ data: { current: data } }) as never
+describe('dropAction', () => {
+  it('uses the target index only for same-kind drops', () => {
+    const onItem = act({ regionId: 'form', index: 2, kind: 'item' })
+    expect(dropAction(act({ from: 'canvas', kind: 'item', id: 'A' }), onItem)).toEqual({ type: 'move', kind: 'item', id: 'A', regionId: 'form', index: 2 })
+    expect(dropAction(act({ from: 'canvas', kind: 'region', id: 'r' }), onItem)).toEqual({ type: 'move', kind: 'region', id: 'r', regionId: 'form', index: 9999 })
+    expect(dropAction(act({ from: 'canvas', kind: 'item', id: 'A' }), act({ regionId: 'form', index: 0, kind: 'button' })))
+      .toMatchObject({ index: 9999 })
+    expect(dropAction(act({ from: 'palette', kind: 'item', type: 'text' }), onItem))
+      .toEqual({ type: 'add', kind: 'item', componentType: 'text', regionId: 'form', index: 2 })
+    expect(dropAction(act({ from: 'palette', kind: 'button', type: 'submit' }), onItem))
+      .toEqual({ type: 'add', kind: 'button', componentType: 'submit', regionId: 'form', index: undefined })
+  })
+  it('rejects items and buttons at the page root', () => {
+    expect(dropAction(act({ from: 'palette', kind: 'item', type: 'text' }), act({ regionId: '' }))).toBeNull()
+    expect(dropAction(act({ from: 'canvas', kind: 'button', id: 'GO' }), act({ regionId: '' }))).toBeNull()
+  })
 })

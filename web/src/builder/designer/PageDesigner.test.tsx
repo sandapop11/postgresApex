@@ -112,3 +112,29 @@ it('PageDesigner keeps unsaved edits when queries are invalidated and the page r
   expect(screen.getByTestId('item-P7_NAME').textContent).toContain('Edited')
   expect(api.page).toHaveBeenCalledTimes(1)
 })
+
+it('PageDesigner Ctrl+S commits a property field that has not been blurred yet', async () => {
+  api.savePage.mockResolvedValue({ file: 'pages/p7.yaml', hash: 'h1' })
+  show()
+  fireEvent.click(await screen.findByTestId('item-P7_NAME'))
+  const input = await screen.findByLabelText('Label')
+  input.focus()
+  fireEvent.change(input, { target: { value: 'Typed' } })
+  fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+  await waitFor(() => expect(api.savePage).toHaveBeenCalled())
+  expect(api.savePage.mock.calls[0][1].items?.[0].label).toBe('Typed')
+})
+
+it('PageDesigner stays dirty when edited while a save is in flight', async () => {
+  let done: (v: { file: string; hash: string }) => void = () => {}
+  api.savePage.mockReturnValue(new Promise((r) => { done = r }))
+  show()
+  await editLabel('First')
+  await waitFor(() => expect(saveBtn().disabled).toBe(false))
+  fireEvent.click(saveBtn())
+  await waitFor(() => expect(api.savePage).toHaveBeenCalled())
+  await editLabel('Second')
+  done({ file: 'pages/p7.yaml', hash: 'h1' })
+  await waitFor(() => expect(saveBtn().disabled).toBe(false))
+  expect(saveBtn().textContent).toContain('*')
+})

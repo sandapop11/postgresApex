@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch } from 'react'
+import { useEffect, useRef, useState, type Dispatch } from 'react'
 import { Alert, Button, Group, Modal, Text } from '@mantine/core'
 import { ApiError } from '../../api/client'
 import { builderApi } from '../api'
@@ -41,7 +41,7 @@ export function useSave({ no, state, dispatch, reload, onSaved }: SaveOpts) {
     setError(null)
     try {
       const r = await builderApi.savePage(no, state.page, state.hash)
-      dispatch({ type: 'saved', hash: r.hash })
+      dispatch({ type: 'saved', hash: r.hash, page: state.page })
       onSaved(r.file, state.page)
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setStale(true)
@@ -58,19 +58,19 @@ export function useSave({ no, state, dispatch, reload, onSaved }: SaveOpts) {
     }
   }
 
-  const saveRef = { current: save }
+  const saveRef = useRef(save)
   saveRef.current = save
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        void saveRef.current()
-      }
+      if (!((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's')) return
+      e.preventDefault()
+      // Property fields commit on blur: blur first so the pending edit is dispatched, then save the re-rendered state.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      setTimeout(() => { void saveRef.current() }, 0)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canSave, state.page, state.hash, no])
+  }, [])
 
   useEffect(() => {
     if (!state.dirty) return

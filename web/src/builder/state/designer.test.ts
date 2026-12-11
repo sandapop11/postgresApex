@@ -45,10 +45,18 @@ describe('designerReducer', () => {
 
   it('saved keeps history, clears dirty, sets hash', () => {
     let s = designerReducer(fresh(), { type: 'update', sel: { kind: 'page', id: '' }, patch: { title: 'x' } })
-    s = designerReducer(s, { type: 'saved', hash: 'h1' })
+    s = designerReducer(s, { type: 'saved', hash: 'h1', page: s.page })
     expect(s.hash).toBe('h1')
     expect(s.dirty).toBe(false)
     expect(s.past).toHaveLength(1)
+  })
+
+  it('saved stays dirty when the page was edited after the saved snapshot', () => {
+    const edited = designerReducer(fresh(), { type: 'update', sel: { kind: 'page', id: '' }, patch: { title: 'x' } })
+    const later = designerReducer(edited, { type: 'update', sel: { kind: 'page', id: '' }, patch: { title: 'xy' } })
+    const s = designerReducer(later, { type: 'saved', hash: 'h1', page: edited.page })
+    expect(s.hash).toBe('h1')
+    expect(s.dirty).toBe(true)
   })
 
   it('select sets selection without history', () => {

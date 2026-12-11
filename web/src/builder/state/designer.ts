@@ -15,7 +15,7 @@ export interface DesignerState {
 }
 export type DesignerAction =
   | { type: 'loaded'; page: Page; hash: string }
-  | { type: 'saved'; hash: string }
+  | { type: 'saved'; hash: string; page: Page }
   | { type: 'select'; sel: Sel | null }
   | { type: 'add'; kind: Exclude<Kind, 'page'>; componentType: string; regionId?: string; index?: number }
   | { type: 'move'; kind: 'region' | 'item' | 'button'; id: string; regionId: string; index: number }
@@ -195,7 +195,8 @@ export function designerReducer(s: DesignerState, a: DesignerAction): DesignerSt
     case 'loaded':
       return initialDesigner(a.page, a.hash)
     case 'saved':
-      return { ...s, hash: a.hash, dirty: false }
+      // Edits made while the save was in flight leave the page a different object: stay dirty.
+      return { ...s, hash: a.hash, dirty: s.page === a.page ? false : s.dirty }
     case 'select':
       return { ...s, selected: a.sel }
     case 'add': {

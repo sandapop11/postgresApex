@@ -10,24 +10,27 @@ export type DragData =
   | { from: 'palette'; kind: Exclude<Kind, 'page'>; type: string }
   | { from: 'canvas'; kind: 'region' | 'item' | 'button'; id: string }
 /** Where a drop lands: inside `regionId` ('' = page root) at `index` (omitted = end). */
-export interface DropData { regionId: string; index?: number }
+export interface DropData { regionId: string; index?: number; /** Kind of the component the target stands for (its index counts siblings of that kind). */ kind?: 'region' | 'item' | 'button' }
 
 const bySeq = <T extends { seq?: number }>(a: T, b: T) => (a.seq ?? 0) - (b.seq ?? 0)
 
 /** Translates a finished drag into a designer action (or null when the drop is not allowed). */
+/**
+ * Translates a finished drag into a designer action (or null when the drop is not allowed). An index is only
+ * meaningful among same-kind siblings, so a drop on a component of another kind appends.
+ */
 export function dropAction(active: Active | null, over: Over | null): DesignerAction | null {
   const drag = active?.data.current as DragData | undefined
   const drop = over?.data.current as DropData | undefined
   if (!drag || !drop) return null
+  const kind = drag.kind
+  if (drag.from === 'palette' && kind !== 'region' && kind !== 'item' && kind !== 'button') return null
+  if (kind !== 'region' && !drop.regionId) return null
+  const index = drop.kind === kind ? drop.index : undefined
   if (drag.from === 'palette') {
-    if (drag.kind === 'region') return { type: 'add', kind: 'region', componentType: drag.type, ...(drop.regionId ? { regionId: drop.regionId } : {}), index: drop.index }
-    if (drag.kind === 'item' || drag.kind === 'button') {
-      return drop.regionId ? { type: 'add', kind: drag.kind, componentType: drag.type, regionId: drop.regionId, index: drop.index } : null
-    }
-    return null
+    return { type: 'add', kind: kind as 'region' | 'item' | 'button', componentType: drag.type, ...(drop.regionId ? { regionId: drop.regionId } : {}), index }
   }
-  if (drag.kind !== 'region' && !drop.regionId) return null
-  return { type: 'move', kind: drag.kind, id: drag.id, regionId: drop.regionId, index: drop.index ?? 9999 }
+  return { type: 'move', kind: drag.kind, id: drag.id, regionId: drop.regionId, index: index ?? 9999 }
 }
 
 /** Pointer-based, innermost droppable first (regions nest, so the default "largest overlap" picks the wrong one). */
@@ -60,7 +63,7 @@ const outline = (selected: boolean, over: boolean, dragging: boolean): CSSProper
 
 function ItemBox({ item, span, first, index, ctx }: { item: Item; span: number; first: boolean; index: number; ctx: Ctx }) {
   const regionId = item.region_static_id ?? ''
-  const b = useBox(`item:${item.name}`, { from: 'canvas', kind: 'item', id: item.name }, { regionId, index })
+  const b = useBox(`item:${item.name}`, { from: 'canvas', kind: 'item', id: item.name }, { regionId, index, kind: 'item' })
   const selected = ctx.selected?.kind === 'item' && ctx.selected.id === item.name
   return (
     <Box
@@ -75,7 +78,7 @@ function ItemBox({ item, span, first, index, ctx }: { item: Item; span: number; 
 }
 
 function ButtonBox({ button, index, ctx }: { button: Button; index: number; ctx: Ctx }) {
-  const b = useBox(`button:${button.static_id}`, { from: 'canvas', kind: 'button', id: button.static_id }, { regionId: button.region_static_id ?? '', index })
+  const b = useBox(`button:${button.static_id}`, { from: 'canvas', kind: 'button', id: button.static_id }, { regionId: button.region_static_id ?? '', index, kind: 'button' })
   const selected = ctx.selected?.kind === 'button' && ctx.selected.id === button.static_id
   return (
     <Box

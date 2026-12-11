@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { DndContext, DragOverlay, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { Alert, Box, Loader, Paper, ScrollArea, Text } from '@mantine/core'
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { useQuery } from '@tanstack/react-query'
 import { usePage } from '../../render/PageView'
 import type { RegionProps } from '../../render/registry'
@@ -8,7 +9,7 @@ import { BUILDER_APP_KEY } from '../PageListRegion'
 import { builderApi } from '../api'
 import { PropertyPanel } from '../props/PropertyPanel'
 import { designerReducer, initialDesigner, type Kind } from '../state/designer'
-import { Canvas, dropAction, innermostCollision } from './Canvas'
+import { Canvas, dropAction, innermostCollision, type DragData } from './Canvas'
 import { Palette } from './Palette'
 import { Preview, reloadPreview } from './Preview'
 import { SaveBar, SaveDialogs, useSave } from './SaveBar'
@@ -27,7 +28,11 @@ export default function PageDesigner({ region }: RegionProps) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [previewOn, setPreviewOn] = useState(false)
   const frame = useRef<HTMLIFrameElement>(null)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+  const [dragging, setDragging] = useState<string | null>(null)
 
   // Fetched once per page number (and on explicit Reload), never by a query: a dev reload after a save
   // invalidates queries and must not replace the state being edited.
@@ -73,7 +78,12 @@ export default function PageDesigner({ region }: RegionProps) {
     if ((kind === 'item' || kind === 'button') && !regionId) return
     dispatch({ type: 'add', kind, componentType: type, ...(kind === 'item' || kind === 'button' ? { regionId } : {}) })
   }
+  const onDragStart = (e: DragStartEvent) => {
+    const d = e.active.data.current as DragData | undefined
+    setDragging(d ? (d.from === 'palette' ? `${d.kind}: ${d.type}` : d.id) : null)
+  }
   const onDragEnd = (e: DragEndEvent) => {
+    setDragging(null)
     const a = dropAction(e.active, e.over)
     if (a) dispatch(a)
   }
@@ -91,7 +101,7 @@ export default function PageDesigner({ region }: RegionProps) {
         onSave={() => { void s.save() }} onYaml={yaml} onPreview={() => setPreviewOn((v) => !v)}
       />
       <SaveDialogs stale={s.stale} error={s.error} onReload={() => { void s.doReload() }} onCancel={s.dismissStale} onDismissError={s.dismissError} />
-      <DndContext sensors={sensors} collisionDetection={innermostCollision} onDragEnd={onDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={innermostCollision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
         <div style={{ display: 'grid', gridTemplateColumns: '240px minmax(0, 1fr) 320px', gap: 8, alignItems: 'start' }}>
           <Paper withBorder p="xs">
             <Text size="xs" fw={700} mb={4}>COMPONENTS</Text>
@@ -107,7 +117,9 @@ export default function PageDesigner({ region }: RegionProps) {
             {app.data && <PropertyPanel state={state} dispatch={dispatch} app={app.data} />}
           </Paper>
         </div>
-        <DragOverlay dropAnimation={null} />
+        <DragOverlay dropAnimation={null}>
+          {dragging && <Paper withBorder px="xs" py={2} shadow="sm"><Text size="xs">{dragging}</Text></Paper>}
+        </DragOverlay>
       </DndContext>
     </Box>
   )
