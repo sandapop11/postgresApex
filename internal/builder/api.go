@@ -49,6 +49,9 @@ func (a *API) Mount(mux *http.ServeMux, guard func(h func(http.ResponseWriter, *
 		"PUT app/nav":              a.putNav,
 		"GET file":                 a.getFile,
 		"PUT file":                 a.putFile,
+		"GET schema/tables":        a.getTables,
+		"GET schema/columns":       a.getColumns,
+		"POST sql/validate":        a.postValidate,
 	} {
 		method, path, _ := strings.Cut(pattern, " ")
 		mux.HandleFunc(method+" "+base+path, guard(h))
