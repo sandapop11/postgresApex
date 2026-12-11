@@ -21,8 +21,9 @@ type Reference struct {
 
 // References lists everything in app, outside page no itself, that points at
 // page no: parent_page, region column links, button targets, dynamic action
-// targets, clear_state pages, nav entries, and SQL or text mentioning
-// :P<no>_ (case-insensitive). Nothing is ever rewritten from this list.
+// targets, clear_state pages, the app's home_page, nav entries, and SQL or
+// text mentioning :P<no>_ (case-insensitive). Nothing is ever rewritten from
+// this list.
 func References(app *meta.App, no int) []Reference {
 	var refs []Reference
 	needle := fmt.Sprintf(":p%d_", no)
@@ -80,6 +81,9 @@ func References(app *meta.App, no int) []Reference {
 				add("computation", c.StaticID)
 			}
 		}
+	}
+	if app.HomePage == no {
+		refs = append(refs, Reference{File: "app.yaml", Where: "home_page"})
 	}
 	for _, n := range app.Nav {
 		if n.Target != nil && n.Target.Page == no {

@@ -81,3 +81,16 @@ func TestReferences(t *testing.T) {
 		}
 	}
 }
+
+// The app's home page is a reference too: deleting or renumbering it breaks
+// the landing page after login.
+func TestReferencesHomePage(t *testing.T) {
+	app := &meta.App{HomePage: 3, Pages: map[int]*meta.Page{3: {No: 3, Alias: "home"}, 4: {No: 4, Alias: "other"}}}
+	refs := builder.References(app, 3)
+	if len(refs) != 1 || refs[0] != (builder.Reference{File: "app.yaml", Where: "home_page"}) {
+		t.Fatalf("home page refs %+v", refs)
+	}
+	if refs := builder.References(app, 4); len(refs) != 0 {
+		t.Fatalf("other page refs %+v", refs)
+	}
+}
