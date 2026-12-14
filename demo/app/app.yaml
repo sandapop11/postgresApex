@@ -3,6 +3,8 @@ alias: demo
 name: Demo ERP
 version: "1.0"
 home_page: 1
+css_files:
+  - "#APP_FILES#app.css"
 auth_key: Order_View
 lovs:
   craftsmen:

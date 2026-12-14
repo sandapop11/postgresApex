@@ -57,6 +57,7 @@ const saveButton = (page: Page) => page.getByRole('button', { name: /^Save( \*)?
 
 /** A real pointer drag (dnd-kit's PointerSensor starts only after the pointer has moved a few pixels). */
 async function drag(page: Page, from: Locator, to: Locator) {
+  await to.scrollIntoViewIfNeeded()
   await from.scrollIntoViewIfNeeded()
   const a = (await from.boundingBox())!
   const b = (await to.boundingBox())!
@@ -146,7 +147,7 @@ test('drag an item into a region, save, see it in the preview', async ({ page })
   // A hand edit of app.yaml: apx dev re-imports and sends the second reload, which the preview shows as a renamed
   // nav entry once the target app has refetched.
   const appYaml = path.join(APP_DIR, 'app.yaml')
-  fs.writeFileSync(appYaml, fs.readFileSync(appYaml, 'utf8').replace('label: Orders,', 'label: Orders (hand edit),'))
+  fs.writeFileSync(appYaml, fs.readFileSync(appYaml, 'utf8').replace(/label: Orders(?=,|\r?\n)/, 'label: Orders (hand edit)'))
   await expect.poll(reloads).toBe(2)
   await expect(frame.getByRole('link', { name: 'Orders (hand edit)' })).toBeVisible()
   expect(refetches).toEqual([])
@@ -166,8 +167,8 @@ test('exit criterion: CRUD module in the builder', async ({ page }) => {
   await wizard.getByRole('button', { name: 'Next' }).click()
   await wizard.getByRole('radio', { name: 'e2e_supplier' }).check()
   await wizard.getByRole('button', { name: 'Next' }).click()
-  await expect(wizard.getByLabel('Page number', { exact: true })).toHaveValue('6')
-  await expect(wizard.getByLabel('Form page number')).toHaveValue('7')
+  await expect(wizard.getByLabel('Page number', { exact: true })).toHaveValue('8')
+  await expect(wizard.getByLabel('Form page number')).toHaveValue('9')
   await expect(wizard.getByLabel('Alias', { exact: true })).toHaveValue('e2e-supplier')
   await wizard.getByLabel('Title', { exact: true }).fill('Suppliers')
   await wizard.getByRole('checkbox', { name: 'Create LOVs for foreign keys' }).check()
@@ -175,12 +176,12 @@ test('exit criterion: CRUD module in the builder', async ({ page }) => {
 
   // The modal closes and the new list page opens in the designer; Back returns to the page list.
   await expect(wizard).toBeHidden()
-  await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/2\\?P2_PAGE=6$`))
+  await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/2\\?P2_PAGE=8$`))
   await expect(designerHeading(page)).toBeVisible()
   await expect(page.getByTestId('region-main')).toBeVisible()
   await expect(page.getByTestId('tree-button-CREATE')).toBeVisible()
-  expect(fs.existsSync(pageFile('p00006-e2e-supplier.yaml'))).toBe(true)
-  expect(fs.existsSync(pageFile('p00007-e2e-supplier-form.yaml'))).toBe(true)
+  expect(fs.existsSync(pageFile('p00008-e2e-supplier.yaml'))).toBe(true)
+  expect(fs.existsSync(pageFile('p00009-e2e-supplier-form.yaml'))).toBe(true)
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/1$`))
   await expect(page.getByRole('heading', { name: 'Pages', level: 1 })).toBeVisible()
@@ -191,20 +192,21 @@ test('exit criterion: CRUD module in the builder', async ({ page }) => {
   await page.getByRole('link', { name: 'Navigation' }).click()
   await expect(page.getByRole('heading', { name: 'Navigation', level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Add entry' }).click()
-  await page.getByLabel('Label nav1').fill('Suppliers')
-  await page.getByLabel('Target nav1').selectOption('page')
-  await page.getByLabel('Page nav1').selectOption('6')
+  await page.getByLabel('Label nav2').fill('Suppliers')
+  await page.getByLabel('Target nav2').selectOption('page')
+  await page.getByLabel('Page nav2').selectOption('8')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => fs.readFileSync(path.join(APP_DIR, 'app.yaml'), 'utf8')).toMatch(/label: Suppliers/)
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
 
   // In the preview: the nav entry leads to the list; create a supplier in the modal, then edit it.
-  await page.goto(designerUrl(6))
+  await page.goto(designerUrl(8))
   await expect(designerHeading(page)).toBeVisible()
   const frame = await openPreview(page)
   await expect(frame.getByRole('heading', { name: 'Suppliers', level: 1 })).toBeVisible()
-  await frame.getByRole('link', { name: 'Home' }).click()
-  await expect(frame.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+  // (Home has a child entry in the demo, so its link only folds the entry; Craftsmen leads to another page.)
+  await frame.getByRole('link', { name: 'Craftsmen' }).click()
+  await expect(frame.getByRole('heading', { name: 'Craftsmen', level: 1 })).toBeVisible()
   await frame.getByRole('link', { name: 'Suppliers' }).click()
   await expect(frame.getByRole('heading', { name: 'Suppliers', level: 1 })).toBeVisible()
 
@@ -292,4 +294,85 @@ test('unsaved designer edits: Back, nav links and logout ask first', async ({ pa
   await expect(page).toHaveURL(new RegExp(`/w/builder/app/${BUILDER_APP}/page/1$`))
   await expect(page.getByRole('heading', { name: 'Pages', level: 1 })).toBeVisible()
   expect(fs.readFileSync(pageFile('p00003-order-detail.yaml'), 'utf8')).not.toContain('Unsaved title')
+})
+
+// A 1x1 PNG.
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+test('static files and app css', async ({ page }) => {
+  await builderLogin(page)
+
+  // Upload a stylesheet and an image on the Static files page.
+  await page.goto(builderPage(7))
+  await expect(page.getByRole('heading', { name: 'Static files', level: 1 })).toBeVisible()
+  await expect(page.getByText('Static files are public.')).toBeVisible()
+  await page.locator('input[type=file][aria-label="Upload files"]').setInputFiles([
+    { name: 'brand.css', mimeType: 'text/css', buffer: Buffer.from('.apx-brand-test{color: rgb(1, 2, 3)}') },
+    { name: 'e2e-logo.png', mimeType: 'image/png', buffer: PNG_1X1 },
+  ])
+  await expect(page.getByText('brand.css', { exact: true })).toBeVisible()
+  await expect(page.getByText('e2e-logo.png', { exact: true })).toBeVisible()
+  expect(fs.existsSync(path.join(APP_DIR, 'static', 'brand.css'))).toBe(true)
+  expect(fs.existsSync(path.join(APP_DIR, 'static', 'e2e-logo.png'))).toBe(true)
+
+  // Load brand.css on every page (Application attributes).
+  await page.goto(builderPage(8))
+  await expect(page.getByRole('heading', { name: 'Application', level: 1 })).toBeVisible()
+  const cssFiles = page.getByRole('group', { name: 'CSS files' })
+  await expect(cssFiles).toContainText('#APP_FILES#app.css') // the demo's own stylesheet
+  await cssFiles.getByRole('button', { name: 'Add file' }).click()
+  await cssFiles.getByRole('combobox', { name: 'Pick a file' }).selectOption('#APP_FILES#brand.css')
+  await cssFiles.getByRole('button', { name: 'Add selected' }).click()
+  await expect(cssFiles).toContainText('#APP_FILES#brand.css')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => fs.readFileSync(path.join(APP_DIR, 'app.yaml'), 'utf8')).toContain('#APP_FILES#brand.css')
+
+  // A static region on the home page that uses both files. The designer has no editor for a static
+  // region's template yet, so it is added to the page file by hand; apx dev imports it.
+  const home = pageFile('p00001-home.yaml')
+  const region = [
+    '  - static_id: e2e_brand', '    seq: 5', '    type: static', '    col_span: 12', '    source_type: none',
+    '    settings:', '      raw_html: true',
+    `      template: '<img class="e2e-brand-img" src="#APP_FILES#e2e-logo.png"><span class="apx-brand-test">x</span>'`,
+    '',
+  ].join('\n')
+  fs.writeFileSync(home, fs.readFileSync(home, 'utf8').replace(/\r?\nitems:/, `\n${region}items:`))
+  expect(fs.readFileSync(home, 'utf8')).toContain('e2e_brand')
+
+  await openDesigner(page, 1)
+  const frame = await openPreview(page)
+  const img = frame.locator('img.e2e-brand-img')
+  await expect(img).toBeVisible()
+  await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBeGreaterThan(0)
+  expect(await img.getAttribute('src')).toMatch(/^\/static\/w\/demo\/app\/100\/v[0-9a-f]{10}\/e2e-logo\.png$/)
+  await expect(frame.locator('span.apx-brand-test')).toHaveCSS('color', 'rgb(1, 2, 3)')
+})
+
+test('page css leaves with the page', async ({ page }) => {
+  await builderLogin(page)
+  await openDesigner(page, 1)
+  await page.getByTestId('tree-page-').click()
+  const css = page.locator('.mantine-InputWrapper-root').filter({ hasText: 'Inline CSS' }).locator('.cm-content')
+  await css.click()
+  await page.keyboard.type('body{outline: 3px solid rgb(9, 9, 9)')
+  // The property panel commits a code field on blur.
+  await page.getByRole('heading', { name: 'Page Designer', level: 1 }).click()
+  await expect(saveButton(page)).toHaveText('Save *')
+  await saveButton(page).click()
+  await expect(saveButton(page)).toHaveText('Save')
+  expect(fs.readFileSync(pageFile('p00001-home.yaml'), 'utf8')).toContain('rgb(9, 9, 9)')
+
+  const frame = await openPreview(page)
+  await expect(frame.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
+  await expect(frame.locator('body')).toHaveCSS('outline-width', '3px')
+  await expect(frame.locator('body')).toHaveCSS('outline-color', 'rgb(9, 9, 9)')
+
+  // Another page of the same app: the page's stylesheet has been removed.
+  await frame.getByRole('link', { name: 'Craftsmen' }).click()
+  await expect(frame.getByRole('heading', { name: 'Craftsmen', level: 1 })).toBeVisible()
+  await expect(frame.locator('body')).toHaveCSS('outline-style', 'none')
+  // And it is back when the page is shown again.
+  await frame.getByRole('link', { name: 'Home' }).click()
+  await expect(frame.locator('body')).toHaveCSS('outline-width', '3px')
 })

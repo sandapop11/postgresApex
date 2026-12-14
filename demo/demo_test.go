@@ -352,6 +352,58 @@ func TestDemoApp(t *testing.T) {
 	}
 }
 
+// The demo app ships static files: static/app.css and static/img/logo.png are imported with the app,
+// app.yaml loads app.css for every page and the home page shows the logo through the #APP_FILES# token.
+func TestDemoStaticFiles(t *testing.T) {
+	d := newDemo(t)
+	ctx := context.Background()
+	admin := d.login("admin", allPerms...)
+
+	metas, err := staticfile.Metas(ctx, d.tdb.Admin, d.ws.ID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]staticfile.Meta{}
+	for _, m := range metas {
+		have[m.Path] = m
+	}
+	for _, p := range []string{"app.css", "img/logo.png"} {
+		if _, ok := have[p]; !ok {
+			t.Fatalf("static file %s not imported; have %v", p, metas)
+		}
+	}
+	if m := have["img/logo.png"]; m.Mime != "image/png" || m.Size == 0 || m.Size > 2048 {
+		t.Fatalf("logo %+v", m)
+	}
+
+	app, err := yamlio.ReadDir("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(app.CSSFiles, []string{"#APP_FILES#app.css"}) {
+		t.Fatalf("app css_files %v", app.CSSFiles)
+	}
+
+	p1, err := d.eng.RenderPage(ctx, admin, 100, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tmpl string
+	for _, r := range p1.Regions {
+		if r.StaticID == "brand" {
+			tmpl, _ = r.Settings["template"].(string)
+		}
+	}
+	if !strings.Contains(tmpl, "#APP_FILES#img/logo.png") {
+		t.Fatalf("home brand region template %q", tmpl)
+	}
+	bases := staticfile.Bases{App: staticfile.AppBase(d.ws.Name, 100, staticfile.Version(metas))}
+	want := "/static/w/" + d.ws.Name + "/app/100/v" + staticfile.Version(metas) + "/img/logo.png"
+	if got := bases.Resolve(tmpl); !strings.Contains(got, want) || strings.Contains(got, "#APP_FILES#") {
+		t.Fatalf("resolved %q, want it to contain %q", got, want)
+	}
+}
+
 func atoi(t *testing.T, s string) int {
 	t.Helper()
 	n := 0

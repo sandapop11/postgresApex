@@ -130,12 +130,14 @@ Other commands:
 ```text
 apx migrate
 apx workspace create <name>
-apx import <workspace> <dir>
-apx export <workspace> <appID> <dir>
+apx import <workspace> <dir>                  (also imports <dir>/static/)
+apx export <workspace> <appID> <dir>          (also writes <dir>/static/)
+apx files import <workspace> <dir>            (workspace static files)
+apx files export <workspace> <dir>
 apx user add <workspace> <username> [group ...]   (password read from stdin)
 apx group grant <workspace> <group> <PERMISSION_KEY ...>
 apx serve
-apx dev <workspace> <dir>
+apx dev <workspace> <dir> [--workspace-files <dir>]
 ```
 
 ## Tests
@@ -193,7 +195,10 @@ add orders, so they assert relative changes and can be re-run without a reset.
 and app logins, dragging an item onto the order form and seeing it in the
 preview (and an unsaved edit surviving the dev reload), the exit criterion (the
 list + modal form wizard on a table with a lookup, a navigation entry, then
-creating and editing a row in the preview) and the hand-edit conflict dialog.
+creating and editing a row in the preview), the hand-edit conflict dialog, the static files
+and application pages (uploading `brand.css` and an image, loading the stylesheet
+on every page, a static region showing the image) and a page's inline CSS
+leaving with the page.
 It has its own config and a throwaway environment on the test cluster, so it
 needs no dev setup and never touches your dev database:
 
@@ -259,3 +264,78 @@ template showing cost prices can be limited to users with that permission (the
 server answers 403 otherwise). Link to a template from a button `target` or a
 column `link` with `url: "print:<template>?P3_ID=&P3_ID."` (`&ITEM.` page
 values, `#COLUMN#` row values); it opens in a new tab.
+
+### Static files, CSS and JavaScript
+
+An app can ship static files (images, fonts, stylesheets, scripts) and custom
+CSS / JavaScript. App files live in `<appdir>/static/` (any sub-folders); files
+shared by all apps of a workspace live in a separate folder of your choice.
+`app.yaml` and every page file accept:
+
+```yaml
+css_files:
+  - "#WORKSPACE_FILES#brand.css"
+  - "#APP_FILES#app.css"
+  - "https://cdn.example.com/lib.css"
+js_files:
+  - "#APP_FILES#helpers.js"
+css: |
+  .order-card { border-left: 4px solid var(--brand); }
+js: |
+  function fmtPhone(p) { return p.replace(/(\d{3})(\d{3})(\d+)/, '$1-$2-$3') }
+js_onload: |          # pages only
+  console.log('page shown', values)
+```
+
+- A `css_files` / `js_files` entry is `#APP_FILES#<path>`, `#WORKSPACE_FILES#<path>`
+  (uppercase tokens) or an `https://` URL. Anything else fails the import, and so
+  does a token entry that names a file which does not exist.
+- Load order: app `css_files`, app `css`, app `js_files` (one after the other),
+  app `js`, page `css_files`, page `css`, page `js_files`, page `js`, page
+  `js_onload`, then the page's `load` dynamic actions. App code loads once per
+  app session; page styles are removed when the page is left.
+- `js` declares functions and global variables: it runs once per document, as a
+  classic script, so dynamic actions can call them. `js_onload` runs every time
+  the page is shown, after the regions are mounted, with `values` and `api` like
+  the dynamic action "execute JavaScript". A failing file or throwing code is
+  logged with `console.error` (and shown as a notification in `apx dev`); it
+  never blocks the page.
+- `#APP_FILES#` and `#WORKSPACE_FILES#` (case-insensitive) are replaced by the
+  scope's base URL, with a trailing slash, in static regions, column
+  `html_expr`, inline `css` / `js` and print templates, e.g.
+  `<img src="#APP_FILES#img/logo.png">`. Print templates (Go) also have
+  `{{appFile "img/logo.png"}}` and `{{wsFile "brand/logo.png"}}`.
+- Files are served without a login at `/static/w/<ws>/app/<app>/v<version>/<path>`
+  and `/static/w/<ws>/files/v<version>/<path>`, where `<version>` changes when
+  the scope's files change, so they are cached for a year. A path is 1-200
+  characters of `A-Za-z0-9._-` segments; a file is at most 20 MB; the
+  extension must be one of css, js, mjs, json, map, png, jpg, jpeg, gif, webp,
+  avif, ico, svg, woff, woff2, ttf, otf, txt, pdf. Editor temp files
+  (`.foo.swp`, `~$x.png`, `x.png~`, `.DS_Store`) in `static/` are skipped.
+- **Static files are public.** Never put secrets or customer data in them.
+- **All workspace developers on one APX server must trust each other; host
+  separate clients on separate servers.** All workspaces share one origin, so
+  developer JavaScript (library files, SVGs, the "execute JavaScript" dynamic
+  action) can act in any other workspace the user is logged into in the same
+  browser.
+- `apx import <workspace> <dir>` replaces the app's static files with
+  `<dir>/static/` (missing files are deleted, unchanged files are not
+  rewritten); `apx export` writes them back. Workspace files have their own
+  commands, with the same rules:
+
+  ```text
+  apx files import <workspace> <dir>
+  apx files export <workspace> <dir>
+  ```
+
+  `apx dev <workspace> <dir> [--workspace-files <dir>]` also watches
+  `<dir>/static/` and, when given, the workspace folder, and re-imports on
+  change; the builder's "Static files" page manages workspace files only when
+  `--workspace-files` is given.
+- In the builder, "Static files" uploads, replaces, downloads and deletes files
+  (deleting one that a file list names is refused), "Application" edits the
+  app-level lists and code, and the page properties have the same five fields
+  ("CSS files", "JavaScript files", "Inline CSS", "JavaScript: function and
+  global variable declarations", "JavaScript: execute when page loads").
+- Large media (a file can be 20 MB) bloats git history; use Git LFS for them.
+  `demo/app/static/` shows a stylesheet and a logo used by the home page.

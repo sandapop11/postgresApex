@@ -3,6 +3,15 @@ alias: home
 title: Home
 mode: normal
 regions:
+  - static_id: brand
+    seq: 5
+    type: static
+    col_span: 12
+    source_type: none
+    settings:
+      raw_html: true
+      template: |-
+        <div class="apx-demo-brand"><img src="#APP_FILES#img/logo.png" alt="APX demo ERP logo"><strong>APX demo ERP</strong></div>
   - static_id: welcome
     seq: 10
     type: static

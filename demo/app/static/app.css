@@ -1,0 +1,3 @@
+/* Loaded on every page through css_files in app.yaml. */
+.apx-demo-brand { display: flex; align-items: center; gap: 12px; }
+.apx-demo-brand img { height: 48px; width: 48px; }
