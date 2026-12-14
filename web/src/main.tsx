@@ -13,6 +13,8 @@ import { AppRoutes } from './AppRoutes'
 import { startDevReload } from './devReload'
 import { installLeaveGuard } from './shell/leaveGuard'
 import { notify } from './render/ui'
+import { setAssetErrorHandler } from './render/assets'
+import type { Me } from './api/types'
 import './regions'
 import './items'
 
@@ -23,6 +25,13 @@ startDevReload(queryClient, {
   immediate: import.meta.env.DEV,
   onError: (msg) => notify(`App import failed: ${msg}`, 'red'),
 })
+
+// Failing app/page files or scripts: always console.error'd (assets.ts); also a notification when developing.
+let devMode = import.meta.env.DEV
+queryClient.getQueryCache().subscribe((ev) => {
+  if (ev.type === 'updated' && ev.query.queryKey[0] === 'me' && (ev.query.state.data as Me | undefined)?.dev_events) devMode = true
+})
+setAssetErrorHandler((msg) => { if (devMode) notify(msg, 'red') })
 
 // Before the router mounts: its Back/Forward listener must run first.
 installLeaveGuard()

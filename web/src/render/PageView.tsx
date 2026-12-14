@@ -1,15 +1,15 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Alert, Grid, Loader, Title } from '@mantine/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { getPage } from '../api/client'
 import type { ClientPage, FieldError } from '../api/types'
-import { bindDynamicActions } from '../da/engine'
 import { createEvents, type PageActions } from '../da/events'
 import { targetHref } from '../shell/Nav'
 import { Buttons } from './Buttons'
 import { isPrintUrl, printUrl } from './print'
 import { useModalHost, type ModalCtl } from './modalContext'
+import { applyPageStyles, startPage } from './pageScripts'
 import { RegionHost } from './RegionHost'
 import { submitPage, type SubmitCtx } from './submit'
 import { confirmDialog, notify } from './ui'
@@ -136,7 +136,8 @@ function PageStoreProvider({ ws, app, page, modal, children }: ProviderProps) {
     return self
   }, [ws, app, page.page_no, events])
 
-  useEffect(() => bindDynamicActions(page, actions), [page, actions])
+  useLayoutEffect(() => applyPageStyles(page, `page-${instance}`), [page, instance])
+  useEffect(() => startPage(page, actions), [page, actions])
 
   const registerPreSubmit = useCallback((fn: () => FieldError[]) => {
     validators.current.add(fn)

@@ -3,6 +3,7 @@ import { useDisclosure, useLocalStorage } from '@mantine/hooks'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { getMe, getNav, logout } from '../api/client'
+import { AppAssetsGate } from './AppAssetsGate'
 import { confirmLeave } from './leaveGuard'
 import { Nav } from './Nav'
 
@@ -46,7 +47,7 @@ export function AppShell() {
         {nav.error && <Alert color="red">{nav.error.message}</Alert>}
         {nav.data && <Nav ws={ws} app={app} entries={nav.data} activePath={pathname} />}
       </MAppShell.Navbar>
-      <MAppShell.Main><Outlet /></MAppShell.Main>
+      <MAppShell.Main><AppAssetsGate ws={ws} app={app}><Outlet /></AppAssetsGate></MAppShell.Main>
     </MAppShell>
   )
 }

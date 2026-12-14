@@ -108,3 +108,12 @@ it('a raw_html static region renders its template as HTML with substituted value
   expect(b.children).toHaveLength(0)
   expect(container.querySelector('img, script')).toBeNull()
 })
+
+it('page css adds a style while mounted and removes it on unmount', async () => {
+  fetchMock.mockResolvedValue(new Response(JSON.stringify({ ...page, css: '.pv-x{color:red}' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  const { unmount } = renderPage()
+  await screen.findByText('Hello <i>you</i> from ram')
+  expect(Array.from(document.head.querySelectorAll('style')).some((s) => s.textContent === '.pv-x{color:red}')).toBe(true)
+  unmount()
+  expect(Array.from(document.head.querySelectorAll('style')).some((s) => s.textContent === '.pv-x{color:red}')).toBe(false)
+})

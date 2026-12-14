@@ -48,6 +48,15 @@ function pick(values: Record<string, string>, names: string[]): Record<string, s
   return out
 }
 
+/** The `api` object handed to developer JavaScript (JS dynamic actions and page `js_onload`). */
+export function jsApi(store: PageActions, depth: number) {
+  return {
+    setValue: (n: string, v: string) => store.setValue(n, v, depth + 1),
+    refresh: (r: string) => store.refreshRegion(r),
+    submit: (b: string) => store.submit(b),
+  }
+}
+
 /** Runs one action; returns false to stop the remaining actions (cancelled confirm, failed submit/process). */
 async function runAction(a: DAAction, store: PageActions, depth: number): Promise<boolean> {
   const s = a.settings ?? {}
@@ -89,12 +98,7 @@ async function runAction(a: DAAction, store: PageActions, depth: number): Promis
     case 'confirm': return store.confirm(str(s.message))
     case 'notify': store.notify(str(s.message), s.color ? str(s.color) : undefined); break
     case 'js': {
-      const api = {
-        setValue: (n: string, v: string) => store.setValue(n, v, depth + 1),
-        refresh: (r: string) => store.refreshRegion(r),
-        submit: (b: string) => store.submit(b),
-      }
-      await new Function('values', 'api', str(s.code))(store.getValues(), api)
+      await new Function('values', 'api', str(s.code))(store.getValues(), jsApi(store, depth))
       break
     }
     default: console.warn(`Unknown dynamic action: ${a.action}`)
