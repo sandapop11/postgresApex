@@ -1,5 +1,5 @@
 import {
-  Alert, Autocomplete, Box, Button, ColorInput, Grid, Group, Loader, NumberInput, Paper, SegmentedControl, Stack, Switch, Text, TextInput, Title,
+  Alert, Autocomplete, Box, Button, ColorInput, Grid, Group, Loader, NumberInput, Paper, SegmentedControl, Select, Stack, Switch, Text, TextInput, Title,
 } from '@mantine/core'
 import { useQuery } from '@tanstack/react-query'
 import type { CSSProperties, ReactNode } from 'react'
@@ -74,7 +74,7 @@ export default function ThemeEditor({ region }: RegionProps) {
                 label="Application name" required value={d.name} error={nameMissing ? 'Required' : undefined}
                 onChange={(e) => doc.setDraft({ ...d, name: e.currentTarget.value })}
               />
-              <ColorInput label="Primary color" placeholder="Default blue" value={t.primary_color ?? ''} swatches={SWATCHES} onChange={(v) => set({ primary_color: v })} />
+              <PrimaryColor value={t.primary_color ?? ''} onChange={(v) => set({ primary_color: v })} />
               <Box>
                 <Text size="sm" fw={500}>Color scheme</Text>
                 <SegmentedControl
@@ -147,6 +147,28 @@ export default function ThemeEditor({ region }: RegionProps) {
         </Grid.Col>
       </Grid>
     </Paper>
+  )
+}
+
+const CUSTOM = 'custom'
+
+/** A named Mantine palette, or a custom hex color (a ColorInput alone would wipe a name on blur: it only keeps valid CSS colors). */
+function PrimaryColor({ value, onChange }: { value: string; onChange(v: string): void }) {
+  const named = value in NAMED
+  const custom = !named && value !== ''
+  const data = [
+    { value: '', label: 'Default (blue)' },
+    ...Object.keys(NAMED).map((n) => ({ value: n, label: n[0].toUpperCase() + n.slice(1) })),
+    { value: CUSTOM, label: 'Custom color…' },
+  ]
+  return (
+    <Group grow align="flex-start">
+      <Select
+        label="Primary color" data={data} allowDeselect={false} value={custom ? CUSTOM : value}
+        onChange={(v) => onChange(v === CUSTOM ? (normalizeHex(value) ? value : NAMED[value] ?? NAMED.blue) : v ?? '')}
+      />
+      {custom && <ColorInput label="Custom color" aria-label="Custom primary color" value={value} swatches={SWATCHES} onChange={(v) => { if (v) onChange(v) }} />}
+    </Group>
   )
 }
 

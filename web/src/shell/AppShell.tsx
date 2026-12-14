@@ -1,4 +1,4 @@
-import { AppShell as MAppShell, Alert, Burger, Button, Group, Image, Loader, Text, Title } from '@mantine/core'
+import { AppShell as MAppShell, Alert, Burger, Button, Center, Group, Image, Loader, Text, Title } from '@mantine/core'
 import { useDisclosure, useLocalStorage } from '@mantine/hooks'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, type CSSProperties } from 'react'
@@ -33,7 +33,12 @@ export function AppShell() {
   const [mobileOpen, mobile] = useDisclosure(false)
 
   const name = typeof look.data?.name === 'string' ? look.data.name : ''
-  useEffect(() => { if (name) document.title = name }, [name])
+  useEffect(() => {
+    if (!name) return
+    const before = document.title
+    document.title = name
+    return () => { document.title = before }
+  }, [name])
 
   async function onLogout() {
     if (!(await confirmLeave())) return
@@ -54,6 +59,9 @@ export function AppShell() {
     collapsed: { desktop: layout === 'top' || !desktopOpen, mobile: !mobileOpen },
   }
 
+  // Hold the shell until the theme is known, so a dark or colored app does not first paint in the default look.
+  if (look.isPending) return <Center h="100vh"><Loader size="sm" /></Center>
+
   return (
     <MAppShell header={{ height: 56 }} navbar={navbar} footer={footer ? { height: 36 } : undefined} padding="md">
       <MAppShell.Header style={paint(header.background, header.color)} data-testid="app-header">
@@ -69,7 +77,7 @@ export function AppShell() {
               />
             )}
             {header.logo && <Image src={header.logo} alt={name || 'Logo'} h={32} w="auto" fit="contain" data-testid="app-logo" />}
-            {!header.hide_name && <Title order={4} c={header.color ? 'inherit' : undefined} data-testid="app-name">{look.isPending ? '' : name || 'APX'}</Title>}
+            {!header.hide_name && <Title order={4} c={header.color ? 'inherit' : undefined} data-testid="app-name">{name || 'APX'}</Title>}
           </Group>
           {layout === 'top' && navTree && (
             <Group visibleFrom="sm" style={{ flex: 1, minWidth: 0 }} px="md" data-testid="top-nav">
@@ -83,7 +91,7 @@ export function AppShell() {
         </Group>
       </MAppShell.Header>
       {navbar && (
-        <MAppShell.Navbar p="xs" style={paint(navT.background, navT.color)} data-testid="app-navbar">
+        <MAppShell.Navbar p="xs" style={layout === 'side' ? paint(navT.background, navT.color) : undefined} data-testid="app-navbar">
           {nav.isPending && <Loader size="sm" m="sm" />}
           {nav.error && <Alert color="red">{nav.error.message}</Alert>}
           {navTree && <Nav ws={ws} app={app} entries={navTree} activePath={pathname} showIcons={showIcons} />}

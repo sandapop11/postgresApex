@@ -83,3 +83,12 @@ it('layout none has no menu at all', async () => {
   expect(screen.queryByTestId('app-navbar')).toBeNull()
   expect(screen.queryByTestId('nav-toggle-mobile')).toBeNull()
 })
+
+it('gives the tab title back when the shell goes away', async () => {
+  document.title = 'Before'
+  look = { name: 'Acme orders', theme: {} }
+  const r = renderApp()
+  await waitFor(() => expect(document.title).toBe('Acme orders'))
+  r.unmount()
+  expect(document.title).toBe('Before')
+})
