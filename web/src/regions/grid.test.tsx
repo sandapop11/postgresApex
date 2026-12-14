@@ -9,6 +9,7 @@ import '../items'
 import type { ClientPage, RegionData } from '../api/types'
 
 const page: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 100, page_no: 2, title: 'Things', mode: 'normal', breadcrumb: [],
   regions: [{
     static_id: 'g', seq: 1, type: 'grid', title: 'Grid', col_span: 12, settings: { page_size: 10 },

@@ -9,6 +9,7 @@ import './items'
 import type { ClientPage } from './api/types'
 
 const base: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 2, title: 'Orders', mode: 'normal', breadcrumb: [], regions: [], items: [],
   buttons: [{ static_id: 'NEW', seq: 1, label: 'New order', action: 'redirect', target: { page: 4 } }],
   dynamic_actions: [], values: {},

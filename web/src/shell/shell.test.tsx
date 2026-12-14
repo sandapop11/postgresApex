@@ -10,6 +10,7 @@ import type { ClientPage, Me } from '../api/types'
 import { safeNext } from './Login'
 
 const home: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 100, page_no: 3, title: 'Dashboard', mode: 'normal', breadcrumb: [], regions: [], items: [],
   buttons: [], dynamic_actions: [], values: {},
 }

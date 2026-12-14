@@ -23,6 +23,7 @@ registerItem('test_submit', () => { const { submit } = usePage(); return <button
 const lovCalls: { item: string; body: { items: Record<string, string> } }[] = []
 
 const pageJson = (): ClientPage => ({
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 2, title: 'Form', mode: 'normal', breadcrumb: [],
   regions: [
     { static_id: 'f', seq: 1, type: 'form', title: 'Edit', col_span: 12, settings: formSettings },

@@ -99,8 +99,27 @@ export interface ClientPage {
   buttons: ClientButton[]
   dynamic_actions: ClientDA[]
   values: Record<string, string>
+  /** Base URLs (with trailing slash) for #APP_FILES# / #WORKSPACE_FILES#. */
+  files: FileBases
+  css_files?: string[]
+  js_files?: string[]
   js?: string
+  /** Runs on every page show. */
+  js_onload?: string
   css?: string
+}
+
+export interface FileBases {
+  app: string
+  workspace: string
+}
+
+export interface AppAssets {
+  css_files: string[]
+  js_files: string[]
+  css: string
+  js: string
+  files: FileBases
 }
 
 export interface SortSpec {

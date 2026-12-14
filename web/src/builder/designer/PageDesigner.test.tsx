@@ -22,6 +22,7 @@ vi.mock('../api', () => ({
 const api = vi.mocked(builderApi)
 
 const shell: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 999999, page_no: 2, title: 'Designer', mode: 'normal', breadcrumb: [],
   regions: [{ static_id: 'designer', seq: 1, type: 'builder_page_designer', title: '', col_span: 12, settings: {} }],
   items: [{ name: 'P2_PAGE', seq: 1, type: 'hidden', label: '' } as never],
@@ -44,6 +45,7 @@ registerRegion('test_yaml_close', function YamlStandIn() {
   return <button onClick={() => closeDialog({})}>Close YAML</button>
 })
 const yamlPage: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 999999, page_no: 6, title: 'YAML', mode: 'modal', breadcrumb: [],
   regions: [{ static_id: 'yaml', seq: 1, type: 'test_yaml_close', title: '', col_span: 12, settings: {} }],
   items: [], buttons: [], dynamic_actions: [], values: {},

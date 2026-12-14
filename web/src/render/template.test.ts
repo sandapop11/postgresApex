@@ -18,3 +18,12 @@ describe('substitute', () => {
     expect(substitute('[#X#][#N#]', {}, { N: null })).toBe('[#X#][]')
   })
 })
+
+describe('file tokens', () => {
+  it('replaces #app_files# and #WORKSPACE_FILES# unescaped before column lookup', async () => {
+    const { setFileBases } = await import('./assets')
+    setFileBases({ app: '/static/w/a/app/1/vabc/', workspace: '/static/w/a/files/vdef/' })
+    expect(substitute('<img src="#app_files#a.png">', {})).toBe('<img src="/static/w/a/app/1/vabc/a.png">')
+    expect(substitute('#WORKSPACE_FILES#x.css', {}, { APP_FILES: 'no' })).toBe('/static/w/a/files/vdef/x.css')
+  })
+})

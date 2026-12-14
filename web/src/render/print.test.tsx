@@ -10,6 +10,7 @@ import '../regions'
 import type { ClientPage } from '../api/types'
 
 const page: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 5, title: 'P', mode: 'normal', breadcrumb: [], regions: [],
   items: [], buttons: [
     { static_id: 'OK', seq: 1, label: 'Print', action: 'redirect', target: { url: 'print:slip?P5_ID=&P5_ID.&n=&P5_N.' } },

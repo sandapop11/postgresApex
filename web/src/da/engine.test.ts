@@ -31,6 +31,7 @@ function fakeStore(initial: Record<string, string> = {}) {
 }
 
 const pageOf = (das: ClientDA[]): ClientPage => ({
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 4, title: 'P', mode: 'normal', breadcrumb: [], regions: [], items: [], buttons: [],
   dynamic_actions: das, values: {},
 })

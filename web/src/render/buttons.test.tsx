@@ -9,6 +9,7 @@ import '../items'
 import type { ClientPage } from '../api/types'
 
 const page: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 2, title: 'Orders', mode: 'normal', breadcrumb: [], regions: [], items: [],
   buttons: [
     { static_id: 'CALC', seq: 1, label: 'Calculate', action: 'da' },

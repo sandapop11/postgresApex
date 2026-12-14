@@ -17,6 +17,7 @@ vi.mock('./api', () => ({
 const api = vi.mocked(builderApi)
 
 const shell: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 999999, page_no: 1, title: 'Pages', mode: 'normal', breadcrumb: [],
   regions: [{ static_id: 'pages', seq: 1, type: 'builder_page_list', title: 'Pages', col_span: 12, settings: {} }],
   items: [], buttons: [], dynamic_actions: [], values: {},

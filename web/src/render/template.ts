@@ -1,3 +1,5 @@
+import { fileBases } from './assets'
+
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => ESC[c])
 
@@ -26,6 +28,8 @@ export function substitute(
   return tpl.replace(/&([A-Za-z_][A-Za-z0-9_$]*)\.|#([A-Za-z_][A-Za-z0-9_$]*)#/g, (m, item?: string, col?: string) => {
     if (item) return fix(vals.get(item.toUpperCase()) ?? '')
     const k = (col as string).toUpperCase()
+    if (k === 'APP_FILES') return fileBases().app
+    if (k === 'WORKSPACE_FILES') return fileBases().workspace
     if (!cols.has(k)) return m
     const v = cols.get(k)
     return v == null ? '' : fix(String(v))

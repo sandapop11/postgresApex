@@ -10,6 +10,7 @@ import '../items'
 import type { ClientPage, RegionData } from '../api/types'
 
 const opener: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 2, title: 'Orders', mode: 'normal', breadcrumb: [],
   regions: [{ static_id: 'orders', seq: 1, type: 'report', title: 'Order list', col_span: 12, settings: {} }],
   items: [],
@@ -24,6 +25,7 @@ const opener: ClientPage = {
   values: {},
 }
 const modal: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 4, title: 'Edit order', mode: 'modal', breadcrumb: [],
   regions: [{ static_id: 'form', seq: 1, type: 'form', title: 'Form', col_span: 12, settings: {} }],
   items: [{ name: 'P4_NAME', seq: 1, region_static_id: 'form', type: 'text', label: 'Name', settings: {} }],

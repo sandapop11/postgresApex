@@ -10,6 +10,7 @@ import '../items'
 import type { ClientPage } from '../api/types'
 
 const page: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 2, title: 'Orders', mode: 'normal', user: 'ram',
   breadcrumb: [{ page_no: 1, title: 'Home' }, { page_no: 2, title: 'Orders' }],
   regions: [

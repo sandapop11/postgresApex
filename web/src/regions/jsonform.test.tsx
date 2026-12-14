@@ -10,6 +10,7 @@ import type { ClientPage } from '../api/types'
 
 
 const page: ClientPage = {
+  files: { app: '', workspace: '' },
   app_id: 1, page_no: 5, title: 'Status', mode: 'normal', breadcrumb: [],
   regions: [
     { static_id: 'jf', seq: 1, type: 'json_form', title: 'Stone', col_span: 12, settings: { item: 'P5_DATA' } },

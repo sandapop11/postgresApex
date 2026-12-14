@@ -1,5 +1,5 @@
 import type {
-  ClientPage, LOVRequest, LOVResult, Me, NavTree, RegionData, RegionDataRequest, SubmitResult, SavedView, ViewConfig,
+  AppAssets, ClientPage, LOVRequest, LOVResult, Me, NavTree, RegionData, RegionDataRequest, SubmitResult, SavedView, ViewConfig,
 } from './types'
 
 /** Error from the API. `status` 0 means the request never got a response. */
@@ -128,4 +128,7 @@ export const login = (ws: string, username: string, password: string) =>
   apiPost<Me>(`/api/w/${encodeURIComponent(ws)}/login`, { username, password }, { noRedirect: true })
 export const logout = (ws: string) => apiPost<{ ok: boolean }>(`/api/w/${encodeURIComponent(ws)}/logout`, {})
 export const getMe = (ws: string) => apiGet<Me>(`/api/w/${encodeURIComponent(ws)}/me`)
+export const getAppAssets = (ws: string, app: number | string) =>
+  apiGet<AppAssets>(`/api/w/${encodeURIComponent(ws)}/app/${app}/assets`)
+
 export const getNav = (ws: string, app: number | string) => apiGet<NavTree>(`/api/w/${encodeURIComponent(ws)}/app/${app}/nav`)
