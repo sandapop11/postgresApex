@@ -11,6 +11,11 @@ vi.mock('../api', () => ({
   builderApi: { tables: vi.fn(async () => []), columns: vi.fn(async () => []), validateSql: vi.fn() },
 }))
 void builderApi
+// CodeMirror needs layout APIs jsdom lacks; a textarea stands in for it.
+vi.mock('./CodeField', () => ({
+  CodeField: ({ value, onChange, onBlur, label }: { value: string; onChange(v: string): void; onBlur?(): void; label?: string }) =>
+    <textarea aria-label={label} value={value} onChange={(e) => onChange(e.currentTarget.value)} onBlur={onBlur} />,
+}))
 
 const app = { lovs: { COLORS: { type: 'static' } }, auth_keys: ['admin'], pages: [{ no: 1, alias: 'home', title: 'Home' }] } as unknown as BuilderApp
 const page: Page = {
@@ -111,4 +116,16 @@ it('edits DA actions as a typed list: type, settings, branch, add, reorder, remo
   fireEvent.click(screen.getByRole('button', { name: 'Remove action 1' }))
   expect(actions().map((a) => a.action)).toEqual(['notify'])
   expect(latest.page.dynamic_actions![0].selector).toEqual({ type: 'item', name: 'P1_NAME' })
+})
+
+it('page selection shows the file lists and code fields; js_onload edits the page draft', () => {
+  let latest!: DesignerState
+  wrap(<Harness sel={{ kind: 'page', id: '' }} probe={(s) => { latest = s }} />)
+  for (const l of ['CSS files', 'JavaScript files', 'Inline CSS', 'JavaScript: function and global variable declarations', 'JavaScript: execute when page loads']) {
+    expect(screen.getByLabelText(l)).toBeTruthy()
+  }
+  const onload = screen.getByLabelText('JavaScript: execute when page loads')
+  fireEvent.change(onload, { target: { value: 'console.log(1)' } })
+  fireEvent.blur(onload)
+  expect(latest.page.js_onload).toBe('console.log(1)')
 })

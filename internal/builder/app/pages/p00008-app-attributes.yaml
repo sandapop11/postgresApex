@@ -1,0 +1,7 @@
+no: 8
+alias: app-attributes
+title: Application
+auth_key: Builder
+regions:
+  - static_id: app_attributes
+    type: builder_app_attributes

@@ -1,9 +1,10 @@
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import type {
-  BuilderApp, ColumnInfo, LOV, NavEntry, Page, PageDoc, Reference, SqlCheck, TableInfo, WizardRequest,
+  AppAttributes, BuilderApp, ColumnInfo, LOV, NavEntry, Page, PageDoc, Reference, SqlCheck, StaticListing, StaticReference, StaticScope, TableInfo, WizardRequest,
 } from './types'
 
 const base = '/api/w/builder/builder'
+const staticPath = (p: string) => p.split('/').map(encodeURIComponent).join('/')
 const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
 
 /**
@@ -24,6 +25,16 @@ export const builderApi = {
     apiPut<{ hash: string }>(`${base}/app/lovs`, { lovs, base_hash: baseHash }),
   saveNav: (nav: NavEntry[], baseHash: string) =>
     apiPut<{ hash: string }>(`${base}/app/nav`, { nav, base_hash: baseHash }),
+  staticFiles: (scope: StaticScope) => apiGet<StaticListing>(`${base}/static?${q({ scope })}`),
+  /** Raw-body upload; `path` is the file's path inside the scope. */
+  uploadStatic: (scope: StaticScope, path: string, file: Blob) =>
+    apiPut<{ ok: boolean }>(`${base}/static/${scope}/${staticPath(path)}`, file),
+  deleteStatic: (scope: StaticScope, path: string) =>
+    apiDelete<{ ok: boolean }>(`${base}/static/${scope}/${staticPath(path)}`),
+  staticReferences: async (scope: StaticScope, path: string) =>
+    (await apiGet<{ references: StaticReference[] }>(`${base}/static-references/${scope}?${q({ path })}`)).references,
+  saveAssets: (assets: AppAttributes, baseHash: string) =>
+    apiPut<{ hash: string }>(`${base}/app/assets`, { ...assets, base_hash: baseHash }),
   file: (path: string) => apiGet<{ path: string; content: string; hash: string }>(`${base}/file?${q({ path })}`),
   saveFile: (path: string, content: string, baseHash: string) =>
     apiPut<{ hash: string }>(`${base}/file`, { path, content, base_hash: baseHash }),

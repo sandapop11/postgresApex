@@ -132,8 +132,11 @@ export interface Page {
   mode?: string
   parent_page?: number
   auth_key?: string
+  css_files?: string[]
+  js_files?: string[]
   js?: string
   css?: string
+  js_onload?: string
   regions?: Region[]
   items?: Item[]
   buttons?: Button[]
@@ -188,7 +191,21 @@ export interface BuilderApp {
   lovs: Record<string, LOV> | null
   nav: NavEntry[]
   auth_keys: string[]
+  assets?: AppAttributes
 }
+
+export interface AppAttributes {
+  css_files: string[]
+  js_files: string[]
+  css: string
+  js: string
+}
+
+export type StaticScope = 'app' | 'workspace'
+export interface StaticFile { path: string; mime: string; size: number; sha256: string }
+export interface StaticListing { configured: boolean; base: string; files: StaticFile[] }
+export interface StaticReference { where: string; kind: 'list' | 'text' }
+
 
 /** GET page/{no}. */
 export interface PageDoc {

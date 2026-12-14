@@ -34,8 +34,8 @@ interface Opts {
 async function request<T>(method: string, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
   const headers: Record<string, string> = { 'X-APX-Request': '1' }
   let payload: BodyInit | undefined
-  if (body instanceof FormData) {
-    payload = body
+  if (body instanceof FormData || body instanceof Blob) {
+    payload = body // raw bodies (uploads) go as they are
   } else if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
     payload = JSON.stringify(body)

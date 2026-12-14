@@ -1,0 +1,7 @@
+no: 7
+alias: static-files
+title: Static files
+auth_key: Builder
+regions:
+  - static_id: static_files
+    type: builder_static_files

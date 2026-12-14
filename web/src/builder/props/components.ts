@@ -8,8 +8,11 @@ export const pageCommon: Field[] = [
   f('mode', 'Mode', 'select', { options: ['', 'normal', 'modal'] }),
   f('parent_page', 'Parent page', 'page'),
   f('auth_key', 'Auth key', 'authkey'),
-  f('js', 'JavaScript', 'textarea'),
-  f('css', 'CSS', 'textarea'),
+  f('css_files', 'CSS files', 'filelist'),
+  f('js_files', 'JavaScript files', 'filelist'),
+  f('css', 'Inline CSS', 'css'),
+  f('js', 'JavaScript: function and global variable declarations', 'js'),
+  f('js_onload', 'JavaScript: execute when page loads', 'js'),
 ]
 
 export const buttonCommon: Field[] = [

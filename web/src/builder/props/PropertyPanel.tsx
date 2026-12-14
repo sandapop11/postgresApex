@@ -1,6 +1,8 @@
 import { useEffect, useState, type Dispatch } from 'react'
 import { Checkbox, Code, Input, NativeSelect, NumberInput, Stack, Text, Textarea, TextInput } from '@mantine/core'
 import { SqlEditor } from '../editors/SqlEditor'
+import { CodeField } from './CodeField'
+import { FileListField } from './FileListField'
 import type { DesignerAction, DesignerState, Kind, Sel } from '../state/designer'
 import type { BuilderApp, Condition, Nav, Page } from '../types'
 import type { Field } from './fields'
@@ -180,10 +182,21 @@ function FieldEditor({ field, value, commit, ctx }: { field: Field; value: unkno
       return <ButtonPicker label={label} value={text} onCommit={setText} page={ctx.page} />
     case 'process':
       return <ProcessPicker label={label} value={text} onCommit={setText} page={ctx.page} />
+    case 'js':
+    case 'css':
+      return <CodeDraft label={label} language={kind} value={text} onCommit={setText} />
+    case 'filelist':
+      return <FileListField label={label} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => commit(v.length ? v : undefined)} />
     case 'daactions':
       return <DaActionsField label={label} value={value} onCommit={commit}
         renderField={(f, v, c, key) => <FieldEditor key={key} field={f} value={v} commit={c} ctx={ctx} />} />
   }
+}
+
+function CodeDraft({ label, language, value, onCommit }: { label: string; language: 'js' | 'css'; value: string; onCommit(v: string): void }) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  return <CodeField label={label} language={language} value={draft} onChange={setDraft} onBlur={() => draft !== value && onCommit(draft)} />
 }
 
 function SqlField({ label, value, onCommit }: { label: string; value: string; onCommit(v: string): void }) {
