@@ -126,7 +126,8 @@ type data struct {
 // then DataSQL (binds from params and the session) in a workspace
 // transaction, then the html/template with
 // {Rows, Row, Params, Today} and the funcs lakh, bsdate, image, appFile and wsFile (static-file URLs from
-// bases). The
+// bases); #APP_FILES# / #WORKSPACE_FILES# tokens in the template are
+// replaced by the bases before parsing. The
 // result is a complete HTML document that opens the print dialog on load.
 func Render(ctx context.Context, e *runtime.Engine, s *auth.Session, appID int, name string, params map[string]string, bases staticfile.Bases) ([]byte, error) {
 	app, err := e.Cache.App(ctx, s.Workspace, appID)
@@ -152,7 +153,8 @@ func Render(ctx context.Context, e *runtime.Engine, s *auth.Session, appID int, 
 			return "/api/w/" + s.Workspace + "/files/" + template.URLQueryEscaper(fmt.Sprint(id))
 		},
 	}
-	tpl, err := template.New(name).Funcs(funcs).Parse(pt.TemplateHTML)
+	// #APP_FILES# / #WORKSPACE_FILES# tokens are plain text before parsing.
+	tpl, err := template.New(name).Funcs(funcs).Parse(bases.Resolve(pt.TemplateHTML))
 	if err != nil {
 		return nil, fmt.Errorf("print template %q: %w", name, err)
 	}

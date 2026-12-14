@@ -31,4 +31,4 @@ print_templates:
     template_html: "{{.Row.s}}"
   logo:
     data_sql: "select 1 as x"
-    template_html: "<img src=\"{{appFile \"logo.png\"}}\"><img src=\"{{wsFile \"w.svg\"}}\">"
+    template_html: "<img src=\"{{appFile \"logo.png\"}}\"><img src=\"{{wsFile \"w.svg\"}}\"><img src=\"#APP_FILES#t.png\"><img src=\"#workspace_files#t.svg\">"

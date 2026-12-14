@@ -191,4 +191,9 @@ func TestPrintAppFile(t *testing.T) {
 	if !strings.Contains(string(out), want) {
 		t.Errorf("missing %q in:\n%s", want, out)
 	}
+	// #APP_FILES# / #WORKSPACE_FILES# tokens (any case) in the template HTML resolve too.
+	want = `<img src="/static/w/x/app/100/vabc/t.png"><img src="/static/w/x/files/vdef/t.svg">`
+	if !strings.Contains(string(out), want) {
+		t.Errorf("tokens not resolved: missing %q in:\n%s", want, out)
+	}
 }
