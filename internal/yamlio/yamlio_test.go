@@ -309,3 +309,74 @@ func TestEncodePageMatchesExport(t *testing.T) {
 		t.Fatalf("EncodePage differs from exported file:\n%s\n---\n%s", got, want)
 	}
 }
+
+func TestStaticFieldsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	tdb := setup(t)
+	dir := writeApp(t, `no: 1
+css_files: ["https://cdn.example.com/p.css"]
+js_files: ["https://cdn.example.com/p.js"]
+css: ".p{color:red}"
+js: "console.log(1)"
+js_onload: "console.log('show')"
+`)
+	appYAML := "id: 200\nalias: x\ncss: \"a{b:c}\"\njs: \"var a=1\"\n" +
+		"css_files: [\"https://cdn.example.com/a.css\", \"https://cdn.example.com/b.css\"]\n" +
+		"js_files: [\"https://cdn.example.com/a.js\"]\n"
+	if err := os.WriteFile(filepath.Join(dir, "app.yaml"), []byte(appYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want, err := yamlio.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", dir); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := yamlio.ExportDir(ctx, tdb.Admin, "demo", 200, out); err != nil {
+		t.Fatal(err)
+	}
+	got, err := yamlio.ReadDir(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want.CSS == "" || len(want.CSSFiles) != 2 || len(want.JSFiles) != 1 || want.JS == "" {
+		t.Fatalf("app fields not parsed: %+v", want)
+	}
+	if want.CSS != got.CSS || want.JS != got.JS ||
+		!reflect.DeepEqual(want.CSSFiles, got.CSSFiles) || !reflect.DeepEqual(want.JSFiles, got.JSFiles) {
+		t.Fatalf("app mismatch\nwant: %+v\ngot:  %+v", want, got)
+	}
+	wp, gp := want.Pages[1], got.Pages[1]
+	if wp.JSOnload == "" || wp.CSS == "" || wp.JS == "" ||
+		wp.CSS != gp.CSS || wp.JS != gp.JS || wp.JSOnload != gp.JSOnload ||
+		!reflect.DeepEqual(wp.CSSFiles, gp.CSSFiles) || !reflect.DeepEqual(wp.JSFiles, gp.JSFiles) {
+		t.Fatalf("page mismatch\nwant: %+v\ngot:  %+v", wp, gp)
+	}
+}
+
+func TestFileListEntryValidated(t *testing.T) {
+	dir := writeApp(t, "no: 1\n")
+	if err := os.WriteFile(filepath.Join(dir, "app.yaml"),
+		[]byte("id: 200\nalias: x\ncss_files: [\"#APP_FILES#a.css\", \"app.css\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app, err := yamlio.ReadDir(dir)
+	if err == nil {
+		err = yamlio.Validate(app)
+	}
+	if err == nil || !strings.Contains(err.Error(), "css_files[1]") {
+		t.Fatalf("app: err = %v", err)
+	}
+	for _, e := range []string{"#APP_FILES#a.css", "#WORKSPACE_FILES#b/c.js", "https://x.example/y.js"} {
+		a := &meta.App{ID: 1, Pages: map[int]*meta.Page{}, CSSFiles: []string{e}}
+		if err := yamlio.Validate(a); err != nil {
+			t.Errorf("entry %q rejected: %v", e, err)
+		}
+	}
+	p := &meta.App{ID: 1, Pages: map[int]*meta.Page{3: {No: 3, JSFiles: []string{"http://x/y.js"}}}}
+	if err := yamlio.Validate(p); err == nil || !strings.Contains(err.Error(), "page 3: js_files[0]") {
+		t.Fatalf("page: err = %v", err)
+	}
+}

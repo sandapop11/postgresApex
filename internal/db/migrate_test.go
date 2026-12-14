@@ -88,3 +88,31 @@ func TestMigrateHardening(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticFileConstraints(t *testing.T) {
+	ctx := context.Background()
+	tdb := testdb.New(t)
+	var ws int64
+	if err := tdb.Admin.QueryRow(ctx,
+		"insert into apx.workspace(name, schema_name) values ('sf','ws_sf') returning id").Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	ins := func(size int64, path string) error {
+		_, err := tdb.Admin.Exec(ctx, `insert into apx.static_file(workspace_id, app_id, path, mime, size, sha256, content)
+			values ($1, null, $2, 'text/css', $3, '\x00', '\x00')`, ws, path, size)
+		return err
+	}
+	var pgErr *pgconn.PgError
+	if err := ins(20*1024*1024+1, "big.css"); !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Fatalf("oversize: want 23514, got %v", err)
+	}
+	if err := ins(1, "a.css"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ins(1, "a.css"); !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+		t.Fatalf("duplicate: want 23505, got %v", err)
+	}
+	if _, err := tdb.Gateway.Exec(ctx, "select path from apx.static_file"); err != nil {
+		t.Fatalf("gateway select: %v", err)
+	}
+}

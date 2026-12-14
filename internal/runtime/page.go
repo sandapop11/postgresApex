@@ -29,6 +29,9 @@ type ClientPage struct {
 	Values         map[string]string `json:"values"`
 	JS             string            `json:"js,omitempty"`
 	CSS            string            `json:"css,omitempty"`
+	CSSFiles       []string          `json:"css_files,omitempty"`
+	JSFiles        []string          `json:"js_files,omitempty"`
+	JSOnload       string            `json:"js_onload,omitempty"`
 }
 
 type Crumb struct {
@@ -446,7 +449,8 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 	cp := &ClientPage{AppID: p.app.ID, PageNo: p.page.No, Title: p.page.Title, Mode: p.page.Mode,
 		User: p.s.Username, Breadcrumb: p.breadcrumb(), Regions: []ClientRegion{}, Items: []ClientItem{},
 		Buttons: []ClientButton{}, DynamicActions: []ClientDA{}, Values: map[string]string{},
-		JS: p.page.JS, CSS: p.page.CSS}
+		JS: p.page.JS, CSS: p.page.CSS,
+		CSSFiles: p.page.CSSFiles, JSFiles: p.page.JSFiles, JSOnload: p.page.JSOnload}
 
 	for _, r := range p.page.Regions {
 		if !vis.regions[r.StaticID] {

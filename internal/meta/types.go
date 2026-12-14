@@ -91,6 +91,10 @@ type App struct {
 	Version        string                    `json:"version" yaml:"version,omitempty"`
 	HomePage       int                       `json:"home_page" yaml:"home_page,omitempty"`
 	AuthKey        string                    `json:"auth_key" yaml:"auth_key,omitempty"`
+	CSS            string                    `json:"css" yaml:"css,omitempty"`
+	JS             string                    `json:"js" yaml:"js,omitempty"`
+	CSSFiles       []string                  `json:"css_files" yaml:"css_files,omitempty"`
+	JSFiles        []string                  `json:"js_files" yaml:"js_files,omitempty"`
 	Pages          map[int]*Page             `json:"pages" yaml:"-"`
 	LOVs           map[string]*LOV           `json:"lovs" yaml:"lovs,omitempty"`
 	Nav            []NavEntry                `json:"nav" yaml:"nav,omitempty"`
@@ -107,6 +111,9 @@ type Page struct {
 	AuthKey        string          `json:"auth_key" yaml:"auth_key,omitempty"`
 	JS             string          `json:"js" yaml:"js,omitempty"`
 	CSS            string          `json:"css" yaml:"css,omitempty"`
+	CSSFiles       []string        `json:"css_files" yaml:"css_files,omitempty"`
+	JSFiles        []string        `json:"js_files" yaml:"js_files,omitempty"`
+	JSOnload       string          `json:"js_onload" yaml:"js_onload,omitempty"`
 	Regions        []Region        `json:"regions" yaml:"regions,omitempty"`
 	Items          []Item          `json:"items" yaml:"items,omitempty"`
 	Buttons        []Button        `json:"buttons" yaml:"buttons,omitempty"`

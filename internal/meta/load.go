@@ -40,15 +40,19 @@ func ListApps(ctx context.Context, q Querier, workspace string) ([]AppSummary, e
 // app does not exist in that workspace.
 func LoadApp(ctx context.Context, q Querier, workspace string, appID int) (*App, error) {
 	type appRow struct {
-		ID       int    `db:"id"`
-		Alias    string `db:"alias"`
-		Name     string `db:"name"`
-		Version  string `db:"version"`
-		HomePage int    `db:"home_page"`
-		AuthKey  string `db:"auth_key"`
+		ID       int      `db:"id"`
+		Alias    string   `db:"alias"`
+		Name     string   `db:"name"`
+		Version  string   `db:"version"`
+		HomePage int      `db:"home_page"`
+		AuthKey  string   `db:"auth_key"`
+		CSS      string   `db:"css"`
+		JS       string   `db:"js"`
+		CSSFiles []string `db:"css_files"`
+		JSFiles  []string `db:"js_files"`
 	}
 	apps, err := queryAll[appRow](ctx, q, `
-		select a.id, a.alias, a.name, a.version, a.home_page, a.auth_key
+		select a.id, a.alias, a.name, a.version, a.home_page, a.auth_key, a.css, a.js, a.css_files, a.js_files
 		from apx.app a join apx.workspace w on w.id = a.workspace_id
 		where w.name = $1 and a.id = $2`, workspace, appID)
 	if err != nil {
@@ -60,29 +64,34 @@ func LoadApp(ctx context.Context, q Querier, workspace string, appID int) (*App,
 	ar := apps[0]
 	app := &App{
 		ID: ar.ID, Workspace: workspace, Alias: ar.Alias, Name: ar.Name, Version: ar.Version,
-		HomePage: ar.HomePage, AuthKey: ar.AuthKey,
+		HomePage: ar.HomePage, AuthKey: ar.AuthKey, CSS: ar.CSS, JS: ar.JS,
+		CSSFiles: nilIfEmpty(ar.CSSFiles), JSFiles: nilIfEmpty(ar.JSFiles),
 		Pages: map[int]*Page{}, LOVs: map[string]*LOV{}, PrintTemplates: map[string]*PrintTemplate{},
 	}
 
 	type pageRow struct {
-		No         int    `db:"page_no"`
-		Alias      string `db:"alias"`
-		Title      string `db:"title"`
-		Mode       string `db:"mode"`
-		ParentPage int    `db:"parent_page"`
-		AuthKey    string `db:"auth_key"`
-		JS         string `db:"js"`
-		CSS        string `db:"css"`
+		No         int      `db:"page_no"`
+		Alias      string   `db:"alias"`
+		Title      string   `db:"title"`
+		Mode       string   `db:"mode"`
+		ParentPage int      `db:"parent_page"`
+		AuthKey    string   `db:"auth_key"`
+		JS         string   `db:"js"`
+		CSS        string   `db:"css"`
+		CSSFiles   []string `db:"css_files"`
+		JSFiles    []string `db:"js_files"`
+		JSOnload   string   `db:"js_onload"`
 	}
 	pages, err := queryAll[pageRow](ctx, q, `
-		select page_no, alias, title, mode, parent_page, auth_key, js, css
+		select page_no, alias, title, mode, parent_page, auth_key, js, css, css_files, js_files, js_onload
 		from apx.page where app_id = $1`, appID)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range pages {
 		app.Pages[p.No] = &Page{No: p.No, Alias: p.Alias, Title: p.Title, Mode: p.Mode,
-			ParentPage: p.ParentPage, AuthKey: p.AuthKey, JS: p.JS, CSS: p.CSS}
+			ParentPage: p.ParentPage, AuthKey: p.AuthKey, JS: p.JS, CSS: p.CSS,
+			CSSFiles: nilIfEmpty(p.CSSFiles), JSFiles: nilIfEmpty(p.JSFiles), JSOnload: p.JSOnload}
 	}
 	page := func(no int) *Page {
 		if p := app.Pages[no]; p != nil {
@@ -272,4 +281,13 @@ func LoadApp(ctx context.Context, q Querier, workspace string, appID int) (*App,
 		app.PrintTemplates[tmpls[i].Name] = &tmpls[i]
 	}
 	return app, nil
+}
+
+// nilIfEmpty maps the database's '[]' to nil so loaded metadata equals
+// parsed YAML that omitted the list.
+func nilIfEmpty(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
 }

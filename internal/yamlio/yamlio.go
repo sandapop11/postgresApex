@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"apx/internal/meta"
+	"apx/internal/staticfile"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,8 +39,21 @@ func Validate(app *meta.App) error {
 			return fmt.Errorf("app item %s: name is reserved", n)
 		}
 	}
+	if err := validateFileList("app.yaml", "css_files", app.CSSFiles); err != nil {
+		return err
+	}
+	if err := validateFileList("app.yaml", "js_files", app.JSFiles); err != nil {
+		return err
+	}
 	for _, no := range sortedPageNos(app.Pages) {
 		p := app.Pages[no]
+		pg := fmt.Sprintf("page %d", p.No)
+		if err := validateFileList(pg, "css_files", p.CSSFiles); err != nil {
+			return err
+		}
+		if err := validateFileList(pg, "js_files", p.JSFiles); err != nil {
+			return err
+		}
 		if !aliasRE.MatchString(p.Alias) {
 			return fmt.Errorf("page %d: alias %q must match %s", p.No, p.Alias, aliasRE)
 		}
@@ -50,6 +64,15 @@ func Validate(app *meta.App) error {
 			if it.ColSpan < 0 || it.ColSpan > 12 {
 				return fmt.Errorf("page %d: item %s: col_span must be 0-12", p.No, it.Name)
 			}
+		}
+	}
+	return nil
+}
+
+func validateFileList(where, key string, entries []string) error {
+	for i, e := range entries {
+		if _, err := staticfile.ParseRef(e); err != nil {
+			return fmt.Errorf("%s: %s[%d]: %w", where, key, i, err)
 		}
 	}
 	return nil
@@ -227,13 +250,23 @@ func ImportApp(ctx context.Context, admin *pgxpool.Pool, workspace string, app *
 	})
 }
 
+// strList is never nil, so it is stored as a JSON array, not null.
+func strList(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
 func writeApp(ctx context.Context, tx pgx.Tx, wsID int64, app *meta.App) error {
 	b := &batch{ctx: ctx, tx: tx}
-	b.exec(`insert into apx.app(id, workspace_id, alias, name, version, home_page, auth_key)
-		values ($1, $2, $3, $4, $5, $6, $7)
+	b.exec(`insert into apx.app(id, workspace_id, alias, name, version, home_page, auth_key, css, js, css_files, js_files)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		on conflict (id) do update set alias = excluded.alias, name = excluded.name, version = excluded.version,
-			home_page = excluded.home_page, auth_key = excluded.auth_key`,
-		app.ID, wsID, app.Alias, app.Name, app.Version, app.HomePage, app.AuthKey)
+			home_page = excluded.home_page, auth_key = excluded.auth_key, css = excluded.css, js = excluded.js,
+			css_files = excluded.css_files, js_files = excluded.js_files`,
+		app.ID, wsID, app.Alias, app.Name, app.Version, app.HomePage, app.AuthKey, app.CSS, app.JS,
+		strList(app.CSSFiles), strList(app.JSFiles))
 	for _, t := range []string{"page", "lov", "nav_entry", "app_item", "print_template"} {
 		b.exec("delete from apx."+t+" where app_id = $1", app.ID)
 	}
@@ -259,9 +292,11 @@ func writeApp(ctx context.Context, tx pgx.Tx, wsID int64, app *meta.App) error {
 
 	for _, no := range sortedPageNos(app.Pages) {
 		p := app.Pages[no]
-		b.exec(`insert into apx.page(app_id, page_no, alias, title, mode, parent_page, auth_key, js, css)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			app.ID, p.No, p.Alias, p.Title, p.Mode, p.ParentPage, p.AuthKey, p.JS, p.CSS)
+		b.exec(`insert into apx.page(app_id, page_no, alias, title, mode, parent_page, auth_key, js, css,
+				css_files, js_files, js_onload)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			app.ID, p.No, p.Alias, p.Title, p.Mode, p.ParentPage, p.AuthKey, p.JS, p.CSS,
+			strList(p.CSSFiles), strList(p.JSFiles), p.JSOnload)
 		for _, r := range p.Regions {
 			b.exec(`insert into apx.region(app_id, page_no, static_id, seq, type, title, parent_static_id, col_span,
 					source_type, source, settings, condition, auth_key)
