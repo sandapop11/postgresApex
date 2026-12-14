@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PageView } from './PageView'
+import { fileBases, setFileBases } from './assets'
 import { registerRegion } from './registry'
 import '../regions'
 import '../items'
@@ -116,4 +117,18 @@ it('page css adds a style while mounted and removes it on unmount', async () => 
   expect(Array.from(document.head.querySelectorAll('style')).some((s) => s.textContent === '.pv-x{color:red}')).toBe(true)
   unmount()
   expect(Array.from(document.head.querySelectorAll('style')).some((s) => s.textContent === '.pv-x{color:red}')).toBe(false)
+})
+
+it("uses the page payload's file bases for #APP_FILES# / #WORKSPACE_FILES#", async () => {
+  setFileBases({ app: '/static/w/demo/app/1/vOLD/', workspace: '/static/w/demo/files/vOLD/' }) // from an earlier assets load
+  const files = { app: '/static/w/demo/app/1/vNEW/', workspace: '/static/w/demo/files/vNEW/' }
+  const withFiles: ClientPage = {
+    ...page,
+    files,
+    regions: [{ static_id: 'r', seq: 1, type: 'static', title: '', col_span: 12, settings: { template: 'logo #APP_FILES#x.png brand #WORKSPACE_FILES#b.svg' } }],
+  }
+  fetchMock.mockResolvedValue(new Response(JSON.stringify(withFiles), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  renderPage()
+  expect(await screen.findByText('logo /static/w/demo/app/1/vNEW/x.png brand /static/w/demo/files/vNEW/b.svg')).toBeTruthy()
+  expect(fileBases()).toEqual(files)
 })

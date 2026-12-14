@@ -9,6 +9,7 @@ import { targetHref } from '../shell/Nav'
 import { Buttons } from './Buttons'
 import { isPrintUrl, printUrl } from './print'
 import { useModalHost, type ModalCtl } from './modalContext'
+import { setFileBases } from './assets'
 import { applyPageStyles, startPage } from './pageScripts'
 import { RegionHost } from './RegionHost'
 import { submitPage, type SubmitCtx } from './submit'
@@ -57,6 +58,9 @@ function toggle(set: ReadonlySet<string>, name: string, on: boolean): ReadonlySe
 interface ProviderProps { ws: string; app: string; page: ClientPage; modal?: ModalCtl; children: ReactNode }
 
 function PageStoreProvider({ ws, app, page, modal, children }: ProviderProps) {
+  // The page payload carries the current static-file bases (route pages and modals alike); set them
+  // before the regions render so #APP_FILES# / #WORKSPACE_FILES# resolve to this version. Idempotent.
+  if (page.files) setFileBases(page.files)
   const qc = useQueryClient()
   const navigate = useNavigate()
   const host = useModalHost()
