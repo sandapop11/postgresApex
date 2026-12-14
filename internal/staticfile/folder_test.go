@@ -90,3 +90,31 @@ func TestWriteDirReplaces(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWriteDirKeepsHiddenAndTemp(t *testing.T) {
+	dir := t.TempDir()
+	keep := []string{".gitkeep", "sub/.a.css.swp", "~$b.png", "c.png~"}
+	for _, k := range keep {
+		p := filepath.Join(dir, filepath.FromSlash(k))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old.css"), []byte("o"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteDir(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keep {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(k))); err != nil {
+			t.Fatalf("%s removed: %v", k, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old.css")); err == nil {
+		t.Fatal("old.css kept")
+	}
+}

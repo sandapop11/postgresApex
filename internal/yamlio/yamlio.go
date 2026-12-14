@@ -200,7 +200,11 @@ func ImportDir(ctx context.Context, admin *pgxpool.Pool, workspace, dir string) 
 	if err != nil {
 		return 0, err
 	}
-	if err := ImportApp(ctx, admin, workspace, app); err != nil {
+	files, err := staticfile.ReadDir(os.DirFS(dir), "static")
+	if err != nil {
+		return 0, fmt.Errorf("static: %w", err)
+	}
+	if err := ImportAppFiles(ctx, admin, workspace, app, files); err != nil {
 		return 0, err
 	}
 	return app.ID, nil
@@ -210,7 +214,20 @@ func ImportDir(ctx context.Context, admin *pgxpool.Pool, workspace, dir string) 
 // is upserted (not deleted) so rows that hang off it, such as customizations,
 // survive a re-import. admin must be able to write apx tables.
 // It normalizes app in place (Normalize) before validating it.
+//
+// The app's static files are left untouched; token entries in css_files /
+// js_files must name files that already exist.
 func ImportApp(ctx context.Context, admin *pgxpool.Pool, workspace string, app *meta.App) error {
+	return importApp(ctx, admin, workspace, app, nil, false)
+}
+
+// ImportAppFiles is ImportApp plus replacing the app's static files with
+// files, all in the same transaction.
+func ImportAppFiles(ctx context.Context, admin *pgxpool.Pool, workspace string, app *meta.App, files []staticfile.File) error {
+	return importApp(ctx, admin, workspace, app, files, true)
+}
+
+func importApp(ctx context.Context, admin *pgxpool.Pool, workspace string, app *meta.App, files []staticfile.File, replaceFiles bool) error {
 	Normalize(app)
 	if err := Validate(app); err != nil {
 		return err
@@ -246,8 +263,65 @@ func ImportApp(ctx context.Context, admin *pgxpool.Pool, workspace string, app *
 		case err != nil && !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
-		return writeApp(ctx, tx, wsID, app)
+		if err := writeApp(ctx, tx, wsID, app); err != nil {
+			return err
+		}
+		if replaceFiles {
+			if err := staticfile.Replace(ctx, tx, wsID, app.ID, files); err != nil {
+				return err
+			}
+		}
+		return checkFileRefs(ctx, tx, wsID, app)
 	})
+}
+
+// checkFileRefs verifies that every #APP_FILES# / #WORKSPACE_FILES# entry of
+// css_files / js_files names an existing file of its scope.
+func checkFileRefs(ctx context.Context, tx pgx.Tx, wsID int64, app *meta.App) error {
+	var scopes [2]map[string]bool // app, workspace; loaded on first use
+	check := func(where, key string, entries []string) error {
+		for i, e := range entries {
+			r, err := staticfile.ParseRef(e)
+			if err != nil || r.Scope == "external" {
+				continue
+			}
+			idx, id, label := 0, app.ID, "app"
+			if r.Scope == "workspace" {
+				idx, id, label = 1, 0, "workspace"
+			}
+			if scopes[idx] == nil {
+				metas, err := staticfile.Metas(ctx, tx, wsID, id)
+				if err != nil {
+					return err
+				}
+				scopes[idx] = make(map[string]bool, len(metas))
+				for _, m := range metas {
+					scopes[idx][m.Path] = true
+				}
+			}
+			if !scopes[idx][r.Path] {
+				return fmt.Errorf("%s: %s[%d]: %s: no such %s file", where, key, i, e, label)
+			}
+		}
+		return nil
+	}
+	if err := check("app.yaml", "css_files", app.CSSFiles); err != nil {
+		return err
+	}
+	if err := check("app.yaml", "js_files", app.JSFiles); err != nil {
+		return err
+	}
+	for _, no := range sortedPageNos(app.Pages) {
+		p := app.Pages[no]
+		where := fmt.Sprintf("page %d", p.No)
+		if err := check(where, "css_files", p.CSSFiles); err != nil {
+			return err
+		}
+		if err := check(where, "js_files", p.JSFiles); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // strList is never nil, so it is stored as a JSON array, not null.
@@ -402,7 +476,23 @@ func ExportDir(ctx context.Context, q meta.Querier, workspace string, appID int,
 			return err
 		}
 	}
-	return nil
+	files, err := loadAppFiles(ctx, q, workspace, appID)
+	if err != nil {
+		return err
+	}
+	return staticfile.WriteDir(filepath.Join(dir, "static"), files)
+}
+
+func loadAppFiles(ctx context.Context, q meta.Querier, workspace string, appID int) ([]staticfile.File, error) {
+	rows, err := q.Query(ctx, `select w.id from apx.workspace w where w.name = $1`, workspace)
+	if err != nil {
+		return nil, err
+	}
+	wsID, err := pgx.CollectOneRow(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	return staticfile.Load(ctx, q, wsID, appID)
 }
 
 // PageFileName is the export path of a page, relative to the app dir.

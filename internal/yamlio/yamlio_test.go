@@ -12,6 +12,7 @@ import (
 
 	"apx/internal/db/testdb"
 	"apx/internal/meta"
+	"apx/internal/staticfile"
 	"apx/internal/yamlio"
 )
 
@@ -378,5 +379,119 @@ func TestFileListEntryValidated(t *testing.T) {
 	p := &meta.App{ID: 1, Pages: map[int]*meta.Page{3: {No: 3, JSFiles: []string{"http://x/y.js"}}}}
 	if err := yamlio.Validate(p); err == nil || !strings.Contains(err.Error(), "page 3: js_files[0]") {
 		t.Fatalf("page: err = %v", err)
+	}
+}
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for p, c := range files {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestImportDirStatic(t *testing.T) {
+	ctx := context.Background()
+	tdb := setup(t)
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"app.yaml":            "id: 200\ncss_files: [\"#APP_FILES#app.css\"]\n",
+		"static/img/logo.png": "PNGDATA",
+		"static/app.css":      "a{b:c}",
+		"static/.DS_Store":    "junk",
+	})
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", dir); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := yamlio.ExportDir(ctx, tdb.Admin, "demo", 200, out); err != nil {
+		t.Fatal(err)
+	}
+	want, err := staticfile.ReadDir(os.DirFS(dir), "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := staticfile.ReadDir(os.DirFS(out), "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 2 || !reflect.DeepEqual(want, got) {
+		t.Fatalf("want %+v\ngot  %+v", want, got)
+	}
+}
+
+func TestMissingFileRefFails(t *testing.T) {
+	ctx := context.Background()
+	tdb := setup(t)
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"app.yaml": "id: 200\nname: v1\n", "static/a.css": "a"})
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", dir); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, dir, map[string]string{
+		"app.yaml":     "id: 200\nname: v2\njs_files: [\"#APP_FILES#nope.js\"]\n",
+		"static/b.css": "b",
+	})
+	_, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", dir)
+	if err == nil || !strings.Contains(err.Error(), "no such app file") {
+		t.Fatalf("%v", err)
+	}
+	var name string
+	if err := tdb.Admin.QueryRow(ctx, "select name from apx.app where id = 200").Scan(&name); err != nil || name != "v1" {
+		t.Fatalf("%q %v", name, err)
+	}
+	var n int
+	if err := tdb.Admin.QueryRow(ctx, "select count(*) from apx.static_file where path = 'b.css'").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("b.css stored: %d %v", n, err)
+	}
+
+	// Page entry message shape.
+	writeFiles(t, dir, map[string]string{
+		"app.yaml":            "id: 200\n",
+		"pages/p00002-x.yaml": "no: 2\ncss_files: [\"#APP_FILES#x.css\"]\n",
+	})
+	_, err = yamlio.ImportDir(ctx, tdb.Admin, "demo", dir)
+	if err == nil || !strings.Contains(err.Error(), "page 2: css_files[0]: #APP_FILES#x.css: no such app file") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestWorkspaceFileRefChecked(t *testing.T) {
+	ctx := context.Background()
+	tdb := setup(t)
+	brand, err := staticfile.New("brand.css", []byte("b{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := staticfile.ImportWorkspace(ctx, tdb.Admin, "demo", []staticfile.File{brand}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"app.yaml": "id: 200\ncss_files: [\"#WORKSPACE_FILES#brand.css\"]\n"})
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", dir); err != nil {
+		t.Fatal(err)
+	}
+	err = staticfile.ImportWorkspace(ctx, tdb.Admin, "demo", nil)
+	if err == nil || !strings.Contains(err.Error(), "app 200") || !strings.Contains(err.Error(), "brand.css") {
+		t.Fatalf("%v", err)
+	}
+	var n int
+	if err := tdb.Admin.QueryRow(ctx, "select count(*) from apx.static_file").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("rollback failed: %d %v", n, err)
+	}
+	if err := staticfile.ImportWorkspace(ctx, tdb.Admin, "demo", []staticfile.File{brand}); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := staticfile.ExportWorkspace(ctx, tdb.Admin, "demo", out); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(out, "brand.css")); err != nil || string(b) != "b{}" {
+		t.Fatalf("%q %v", b, err)
 	}
 }

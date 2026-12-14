@@ -63,7 +63,7 @@ func ReadDir(fsys fs.FS, root string) ([]File, error) {
 }
 
 // WriteDir makes dir hold exactly files: changed files are written, all other
-// files are removed, and subdirectories left empty are removed.
+// files are removed (except hidden/editor-temp names that ReadDir skips), and subdirectories left empty are removed.
 func WriteDir(dir string, files []File) error {
 	want := make(map[string]File, len(files))
 	for _, f := range files {
@@ -77,8 +77,17 @@ func WriteDir(dir string, files []File) error {
 	}
 	// Remove files not wanted.
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return err
+		}
+		if p != dir && skipName(d.Name()) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
 		}
 		rel, err := filepath.Rel(dir, p)
 		if err != nil {

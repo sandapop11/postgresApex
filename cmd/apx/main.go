@@ -32,6 +32,7 @@ import (
 	"apx/internal/httpapi"
 	"apx/internal/meta"
 	"apx/internal/runtime"
+	"apx/internal/staticfile"
 	"apx/internal/workspace"
 	"apx/internal/wstx"
 	"apx/internal/yamlio"
@@ -46,6 +47,8 @@ const usage = `usage:
   apx workspace create <name>
   apx import <workspace> <dir>
   apx export <workspace> <appID> <dir>
+  apx files import <workspace> <dir>   (workspace static files; dir holds the files directly)
+  apx files export <workspace> <dir>
   apx user add <workspace> <username> [group ...]   (password from stdin)
   apx group grant <workspace> <group> <PERMISSION_KEY ...>
   apx serve
@@ -116,6 +119,25 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		}
 		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
 			return yamlio.ExportDir(ctx, admin, args[1], appID, args[3])
+		})
+
+	case "files":
+		if len(args) != 4 || (args[1] != "import" && args[1] != "export") {
+			return errUsage
+		}
+		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
+			if args[1] == "export" {
+				return staticfile.ExportWorkspace(ctx, admin, args[2], args[3])
+			}
+			files, err := staticfile.ReadDir(os.DirFS(args[3]), ".")
+			if err != nil {
+				return err
+			}
+			if err := staticfile.ImportWorkspace(ctx, admin, args[2], files); err != nil {
+				return err
+			}
+			fmt.Printf("imported %d workspace files into %s\n", len(files), args[2])
+			return nil
 		})
 
 	case "user":
