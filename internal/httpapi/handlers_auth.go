@@ -161,3 +161,39 @@ func clientIP(r *http.Request) netip.Addr {
 // cookiePath scopes the session cookie to one workspace so a browser can
 // hold logins for several workspaces (builder and app preview) at once.
 func cookiePath(ws string) string { return "/api/w/" + ws + "/" }
+
+// AppAssets is an app's resolved global CSS/JS settings.
+type AppAssets struct {
+	CSSFiles []string          `json:"css_files"`
+	JSFiles  []string          `json:"js_files"`
+	CSS      string            `json:"css"`
+	JS       string            `json:"js"`
+	Files    runtime.FileBases `json:"files"`
+}
+
+func (s *server) handleAppAssets(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	id, err := appID(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	app, err := s.Cache.App(r.Context(), sess.Workspace, id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !auth.Allowed(sess.Permissions, app.AuthKey) {
+		s.fail(w, runtime.ErrForbidden)
+		return
+	}
+	b, err := s.bases(r.Context(), sess.Workspace, id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, AppAssets{
+		CSSFiles: b.URLs(app.CSSFiles), JSFiles: b.URLs(app.JSFiles),
+		CSS: b.Resolve(app.CSS), JS: b.Resolve(app.JS),
+		Files: runtime.FileBases{App: b.App, Workspace: b.Workspace},
+	})
+}

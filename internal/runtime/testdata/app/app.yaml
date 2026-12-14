@@ -29,3 +29,6 @@ print_templates:
     auth_key: Admin
     data_sql: "select 'top secret' as s"
     template_html: "{{.Row.s}}"
+  logo:
+    data_sql: "select 1 as x"
+    template_html: "<img src=\"{{appFile \"logo.png\"}}\"><img src=\"{{wsFile \"w.svg\"}}\">"

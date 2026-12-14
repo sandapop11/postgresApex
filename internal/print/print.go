@@ -15,6 +15,7 @@ import (
 	"apx/internal/auth"
 	"apx/internal/meta"
 	"apx/internal/runtime"
+	"apx/internal/staticfile"
 )
 
 const (
@@ -124,9 +125,10 @@ type data struct {
 // keys must allow the session (else runtime.ErrForbidden, as for pages);
 // then DataSQL (binds from params and the session) in a workspace
 // transaction, then the html/template with
-// {Rows, Row, Params, Today} and the funcs lakh, bsdate and image. The
+// {Rows, Row, Params, Today} and the funcs lakh, bsdate, image, appFile and wsFile (static-file URLs from
+// bases). The
 // result is a complete HTML document that opens the print dialog on load.
-func Render(ctx context.Context, e *runtime.Engine, s *auth.Session, appID int, name string, params map[string]string) ([]byte, error) {
+func Render(ctx context.Context, e *runtime.Engine, s *auth.Session, appID int, name string, params map[string]string, bases staticfile.Bases) ([]byte, error) {
 	app, err := e.Cache.App(ctx, s.Workspace, appID)
 	if err != nil {
 		return nil, err
@@ -142,8 +144,10 @@ func Render(ctx context.Context, e *runtime.Engine, s *auth.Session, appID int, 
 		return nil, runtime.ErrForbidden
 	}
 	funcs := template.FuncMap{
-		"lakh":   Lakh,
-		"bsdate": BSDate,
+		"lakh":    Lakh,
+		"bsdate":  BSDate,
+		"appFile": func(p string) string { return bases.App + p },
+		"wsFile":  func(p string) string { return bases.Workspace + p },
 		"image": func(id any) string {
 			return "/api/w/" + s.Workspace + "/files/" + template.URLQueryEscaper(fmt.Sprint(id))
 		},

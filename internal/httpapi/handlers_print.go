@@ -21,7 +21,17 @@ func (s *server) handlePrint(w http.ResponseWriter, r *http.Request, sess *auth.
 			params[k] = v[0]
 		}
 	}
-	out, err := print.Render(r.Context(), s.Engine, sess, app, r.PathValue("name"), params)
+	// Unknown app -> 404 before looking up static scopes.
+	if _, err := s.Cache.App(r.Context(), sess.Workspace, app); err != nil {
+		s.fail(w, err)
+		return
+	}
+	bases, err := s.bases(r.Context(), sess.Workspace, app)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out, err := print.Render(r.Context(), s.Engine, sess, app, r.PathValue("name"), params, bases)
 	if err != nil {
 		s.fail(w, err)
 		return

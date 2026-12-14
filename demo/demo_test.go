@@ -16,6 +16,7 @@ import (
 	"apx/internal/meta"
 	"apx/internal/print"
 	"apx/internal/runtime"
+	"apx/internal/staticfile"
 	"apx/internal/workspace"
 	"apx/internal/yamlio"
 )
@@ -333,7 +334,7 @@ func TestDemoApp(t *testing.T) {
 	}
 
 	// Print: the job card carries BS and AD dates, lakh price and stones.
-	html, err := print.Render(ctx, d.eng, admin, 100, "job_card", map[string]string{"P3_ID": "1"})
+	html, err := print.Render(ctx, d.eng, admin, 100, "job_card", map[string]string{"P3_ID": "1"}, staticfile.Bases{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +346,7 @@ func TestDemoApp(t *testing.T) {
 		}
 	}
 	// It shows the price, so it needs CostPrice_View like the price columns.
-	out, err := print.Render(ctx, d.eng, viewer, 100, "job_card", map[string]string{"P3_ID": "1"})
+	out, err := print.Render(ctx, d.eng, viewer, 100, "job_card", map[string]string{"P3_ID": "1"}, staticfile.Bases{})
 	if status, _, _ := runtime.UserError(err, false); !errors.Is(err, runtime.ErrForbidden) || status != http.StatusForbidden || out != nil {
 		t.Fatalf("viewer job card: %v (%d) %d bytes", err, status, len(out))
 	}

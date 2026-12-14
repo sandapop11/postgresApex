@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 
 	"apx/internal/auth"
 	"apx/internal/runtime"
+	"apx/internal/staticfile"
 )
 
 func pathInt(r *http.Request, name string) (int, error) {
@@ -36,5 +38,22 @@ func (s *server) handlePage(w http.ResponseWriter, r *http.Request, sess *auth.S
 		s.fail(w, err)
 		return
 	}
+	b, err := s.bases(r.Context(), sess.Workspace, app)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	p.CSSFiles, p.JSFiles = b.URLs(p.CSSFiles), b.URLs(p.JSFiles)
+	p.CSS, p.JS, p.JSOnload = b.Resolve(p.CSS), b.Resolve(p.JS), b.Resolve(p.JSOnload)
+	p.Files = runtime.FileBases{App: b.App, Workspace: b.Workspace}
 	writeJSON(w, http.StatusOK, p)
+}
+
+// bases are the static-file base URLs for an app; with no static server
+// (tests) they are empty.
+func (s *server) bases(ctx context.Context, workspace string, appID int) (staticfile.Bases, error) {
+	if s.Static == nil {
+		return staticfile.Bases{}, nil
+	}
+	return s.Static.Bases(ctx, workspace, appID)
 }

@@ -14,6 +14,7 @@ import (
 	"apx/internal/meta"
 	"apx/internal/print"
 	"apx/internal/runtime"
+	"apx/internal/staticfile"
 	"apx/internal/workspace"
 	"apx/internal/yamlio"
 )
@@ -39,7 +40,7 @@ func TestRender(t *testing.T) {
 	}
 	eng := runtime.NewEngine(tdb.Gateway, tdb.WS, meta.NewCache(tdb.Gateway), true)
 
-	out, err := print.Render(ctx, eng, s, 100, "card", map[string]string{"P_X": "7"})
+	out, err := print.Render(ctx, eng, s, 100, "card", map[string]string{"P_X": "7"}, staticfile.Bases{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,16 +54,16 @@ func TestRender(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, html)
 		}
 	}
-	if _, err := print.Render(ctx, eng, s, 100, "nope", nil); !errors.Is(err, meta.ErrNotFound) {
+	if _, err := print.Render(ctx, eng, s, 100, "nope", nil, staticfile.Bases{}); !errors.Is(err, meta.ErrNotFound) {
 		t.Fatalf("unknown template: %v", err)
 	}
 
 	// A template's auth_key is checked like a page's.
-	if out, err := print.Render(ctx, eng, s, 100, "secret_card", nil); !errors.Is(err, runtime.ErrForbidden) || out != nil {
+	if out, err := print.Render(ctx, eng, s, 100, "secret_card", nil, staticfile.Bases{}); !errors.Is(err, runtime.ErrForbidden) || out != nil {
 		t.Fatalf("secret_card without Admin: %q %v", out, err)
 	}
 	s.Permissions = map[string]bool{"Admin": true}
-	if out, err := print.Render(ctx, eng, s, 100, "secret_card", nil); err != nil || !strings.Contains(string(out), "top secret") {
+	if out, err := print.Render(ctx, eng, s, 100, "secret_card", nil, staticfile.Bases{}); err != nil || !strings.Contains(string(out), "top secret") {
 		t.Fatalf("secret_card with Admin: %q %v", out, err)
 	}
 }
@@ -151,12 +152,43 @@ func TestParamsCannotOverrideSessionItems(t *testing.T) {
 		if !errors.Is(err, runtime.ErrBadRequest) || rows != nil {
 			t.Errorf("param %q: rows %v err %v", k, rows, err)
 		}
-		if _, err := print.Render(ctx, eng, s, 100, "card", map[string]string{k: "OTHER"}); !errors.Is(err, runtime.ErrBadRequest) {
+		if _, err := print.Render(ctx, eng, s, 100, "card", map[string]string{k: "OTHER"}, staticfile.Bases{}); !errors.Is(err, runtime.ErrBadRequest) {
 			t.Errorf("render param %q: %v", k, err)
 		}
 	}
 	rows, err := eng.QueryRows(ctx, s, 100, "select :G_STORE as g, :P_Y as y", map[string]string{"P_Y": "ok"}, 100)
 	if err != nil || len(rows) != 1 || rows[0]["g"] != "MINE" || rows[0]["y"] != "ok" {
 		t.Fatalf("normal param: %v %v", rows, err)
+	}
+}
+
+func TestPrintAppFile(t *testing.T) {
+	ctx := context.Background()
+	tdb := testdb.New(t)
+	ws, err := workspace.Create(ctx, tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, _ := auth.HashPassword("pw")
+	if _, err := tdb.Admin.Exec(ctx, `insert into apx.app_user(workspace_id, username, password_hash) values ($1, 'ram', $2)`,
+		ws.ID, hash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, ws.Name, "../runtime/testdata/app"); err != nil {
+		t.Fatal(err)
+	}
+	_, s, err := auth.NewService(tdb.Gateway, tdb.WS).Login(ctx, ws.Name, "ram", "pw", netip.MustParseAddr("127.0.0.1"), http.Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := runtime.NewEngine(tdb.Gateway, tdb.WS, meta.NewCache(tdb.Gateway), true)
+	bases := staticfile.Bases{App: "/static/w/x/app/100/vabc/", Workspace: "/static/w/x/files/vdef/"}
+	out, err := print.Render(ctx, eng, s, 100, "logo", nil, bases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<img src="/static/w/x/app/100/vabc/logo.png"><img src="/static/w/x/files/vdef/w.svg">`
+	if !strings.Contains(string(out), want) {
+		t.Errorf("missing %q in:\n%s", want, out)
 	}
 }

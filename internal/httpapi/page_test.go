@@ -3,6 +3,9 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"apx/internal/yamlio"
@@ -195,5 +198,123 @@ func TestJSONFormSchemaRoute(t *testing.T) {
 	}
 	if res := e.do("POST", base+"jf/schema", `{}`, nil, false); res.StatusCode != 401 {
 		t.Errorf("no cookie: %d", res.StatusCode)
+	}
+}
+
+// assetsApp imports the runtime test app with asset settings on the app
+// and on page 1, plus static/app.css.
+func (e *env) assetsApp(authKey string) (ws string) {
+	e.t.Helper()
+	w := e.workspaceWithUser("alice", "pw")
+	dir := e.t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../runtime/testdata/app")); err != nil {
+		e.t.Fatal(err)
+	}
+	appYAML := filepath.Join(dir, "app.yaml")
+	b, err := os.ReadFile(appYAML)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	extra := "css_files:\n  - \"#APP_FILES#app.css\"\n  - \"https://cdn.example/x.css\"\n" +
+		"css: \"body{background:url(#APP_FILES#bg.png)}\"\njs: \"var a='#app_files#a.js';\"\n"
+	if authKey != "" {
+		extra += "auth_key: " + authKey + "\n"
+	}
+	if err := os.WriteFile(appYAML, append(b, []byte("\n"+extra)...), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	p1 := filepath.Join(dir, "pages", "p00001-home.yaml")
+	b, err = os.ReadFile(p1)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	pextra := "\njs_files:\n  - \"#APP_FILES#app.css\"\ncss: \"i{background:url(#WORKSPACE_FILES#w.png)}\"\n" +
+		"js_onload: \"load('#APP_FILES#app.css');\"\n"
+	if err := os.WriteFile(p1, append(b, []byte(pextra)...), 0o644); err != nil {
+		e.t.Fatal(err)
+	}
+	writeStatic(e.t, dir, "app.css", []byte("body{}"))
+	if _, err := yamlio.ImportDir(context.Background(), e.tdb.Admin, w.Name, dir); err != nil {
+		e.t.Fatal(err)
+	}
+	return w.Name
+}
+
+func TestAppAssetsResolved(t *testing.T) {
+	e := newEnv(t)
+	ws := e.assetsApp("Admin")
+	c := e.login(ws, "alice", "pw")
+	if res := e.do("GET", "/api/w/"+ws+"/app/100/assets", "", c, false); res.StatusCode != 403 {
+		t.Fatalf("no app auth key: status %d, want 403", res.StatusCode)
+	}
+	e.exec(`insert into apx.group_permission select id, 'Admin' from apx.user_group where workspace_id = (select id from apx.workspace where name = $1)`, ws)
+	c = e.login(ws, "alice", "pw")
+	res := e.do("GET", "/api/w/"+ws+"/app/100/assets", "", c, false)
+	if res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var a struct {
+		CSSFiles []string `json:"css_files"`
+		JSFiles  []string `json:"js_files"`
+		CSS      string   `json:"css"`
+		JS       string   `json:"js"`
+		Files    struct {
+			App       string `json:"app"`
+			Workspace string `json:"workspace"`
+		} `json:"files"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&a); err != nil {
+		t.Fatal(err)
+	}
+	prefix := "/static/w/" + ws + "/app/100/v"
+	if len(a.CSSFiles) != 2 || !strings.HasPrefix(a.CSSFiles[0], prefix) || !strings.HasSuffix(a.CSSFiles[0], "/app.css") ||
+		a.CSSFiles[1] != "https://cdn.example/x.css" {
+		t.Errorf("css_files %v", a.CSSFiles)
+	}
+	if !strings.HasPrefix(a.Files.App, prefix) || !strings.HasSuffix(a.Files.App, "/") {
+		t.Errorf("files.app %q", a.Files.App)
+	}
+	if want := "body{background:url(" + a.Files.App + "bg.png)}"; a.CSS != want {
+		t.Errorf("css %q want %q", a.CSS, want)
+	}
+	if want := "var a='" + a.Files.App + "a.js';"; a.JS != want {
+		t.Errorf("js %q want %q", a.JS, want)
+	}
+	if a.JSFiles == nil {
+		t.Errorf("js_files should be [] not null")
+	}
+}
+
+func TestPageFilesResolved(t *testing.T) {
+	e := newEnv(t)
+	ws := e.assetsApp("")
+	c := e.login(ws, "alice", "pw")
+	res := e.do("GET", "/api/w/"+ws+"/app/100/page/1", "", c, false)
+	if res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var p struct {
+		JSFiles  []string `json:"js_files"`
+		CSS      string   `json:"css"`
+		JSOnload string   `json:"js_onload"`
+		Files    struct {
+			App       string `json:"app"`
+			Workspace string `json:"workspace"`
+		} `json:"files"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&p); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(p.Files.App, "/static/w/"+ws+"/app/100/v") || !strings.HasPrefix(p.Files.Workspace, "/static/w/"+ws+"/files/v") {
+		t.Fatalf("files %+v", p.Files)
+	}
+	if want := "load('" + p.Files.App + "app.css');"; p.JSOnload != want {
+		t.Errorf("js_onload %q want %q", p.JSOnload, want)
+	}
+	if want := "i{background:url(" + p.Files.Workspace + "w.png)}"; p.CSS != want {
+		t.Errorf("css %q want %q", p.CSS, want)
+	}
+	if len(p.JSFiles) != 1 || p.JSFiles[0] != p.Files.App+"app.css" {
+		t.Errorf("js_files %v", p.JSFiles)
 	}
 }

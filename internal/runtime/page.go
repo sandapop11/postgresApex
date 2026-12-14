@@ -32,6 +32,14 @@ type ClientPage struct {
 	CSSFiles       []string          `json:"css_files,omitempty"`
 	JSFiles        []string          `json:"js_files,omitempty"`
 	JSOnload       string            `json:"js_onload,omitempty"`
+	Files          FileBases         `json:"files"`
+}
+
+// FileBases are the static-file base URLs (with trailing slash); the
+// HTTP layer fills them in.
+type FileBases struct {
+	App       string `json:"app"`
+	Workspace string `json:"workspace"`
 }
 
 type Crumb struct {
