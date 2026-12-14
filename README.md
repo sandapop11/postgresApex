@@ -295,7 +295,7 @@ js_onload: |          # pages only
   `js_onload`, then the page's `load` dynamic actions. App code loads once per
   app session; page styles are removed when the page is left.
 - `js` declares functions and global variables: it runs once per document, as a
-  classic script, so dynamic actions can call them. `js_onload` runs every time
+  classic inline `<script>`, so dynamic actions can call them. `js_onload` runs every time
   the page is shown, after the regions are mounted, with `values` and `api` like
   the dynamic action "execute JavaScript". A failing file or throwing code is
   logged with `console.error` (and shown as a notification in `apx dev`); it

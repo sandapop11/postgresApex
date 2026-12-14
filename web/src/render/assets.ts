@@ -74,12 +74,60 @@ export function loadScript(src: string): Promise<void> {
 
 const ranKeys = new Set<string>()
 
-/** Run inline code as a global script once per key. Returns false if already run. */
+let inlineScripts: boolean | undefined
+const PROBE = '__apxInlineProbe'
+
+/** Whether this document executes appended inline `<script>` elements (browsers do, jsdom does not). Probed once. */
+export function inlineScriptsRun(): boolean {
+  if (inlineScripts === undefined) {
+    const w = window as unknown as Record<string, unknown>
+    const el = document.createElement('script')
+    el.textContent = `window.${PROBE} = true`
+    document.head.appendChild(el)
+    el.remove()
+    inlineScripts = w[PROBE] === true
+    delete w[PROBE]
+  }
+  return inlineScripts
+}
+
+/** Test hook: probe again on the next inlineScriptsRun(). */
+export function resetInlineScriptProbe(): void { inlineScripts = undefined }
+
+/**
+ * Runs code as a classic inline `<script>` (appended to head; it executes synchronously). An uncaught
+ * error is reported via a `window` 'error' listener that is attached only while the script runs.
+ */
+function runInlineScript(code: string, key: string): void {
+  const el = document.createElement('script')
+  el.dataset.apxScript = key
+  el.textContent = code
+  const onError = (ev: ErrorEvent) => {
+    ev.preventDefault() // reported below instead of as an uncaught error
+    reportAssetError(`script ${key}`, ev.error ?? ev.message)
+  }
+  window.addEventListener('error', onError)
+  try {
+    document.head.appendChild(el)
+  } finally {
+    window.removeEventListener('error', onError)
+  }
+}
+
+/**
+ * Run inline code as a global script once per key (top-level `function` / `var` become globals).
+ * Returns false if already run. Uses an inline `<script>`; where the document does not execute
+ * those (jsdom), indirect eval, which also runs in global scope.
+ */
 export function runGlobalScript(code: string, key: string): boolean {
   if (ranKeys.has(key)) return false
   ranKeys.add(key)
+  if (inlineScriptsRun()) {
+    runInlineScript(code, key)
+    return true
+  }
   try {
-    ;(0, eval)(code) // indirect eval: global scope, same as an inline <script>
+    ;(0, eval)(code) // fallback: indirect eval, global scope
   } catch (err) {
     reportAssetError(`script ${key}`, err)
   }

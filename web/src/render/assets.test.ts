@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  addStyle, addStylesheet, assetSignature, loadAppAssets, loadScript, runGlobalScript, setAssetErrorHandler,
+  addStyle, addStylesheet, assetSignature, inlineScriptsRun, loadAppAssets, loadScript, resetInlineScriptProbe,
+  runGlobalScript, setAssetErrorHandler,
 } from './assets'
 import type { AppAssets } from '../api/types'
 
@@ -58,5 +59,55 @@ describe('assets', () => {
     const a: AppAssets = { css_files: ['a'], js_files: [], css: '', js: '', files }
     expect(assetSignature(a)).toBe(assetSignature({ ...a }))
     expect(assetSignature(a)).not.toBe(assetSignature({ ...a, css: 'x' }))
+  })
+})
+
+describe('runGlobalScript execution', () => {
+  afterEach(() => { resetInlineScriptProbe(); vi.restoreAllMocks() })
+
+  it('falls back to indirect eval where inline scripts do not run (jsdom)', () => {
+    resetInlineScriptProbe()
+    expect(inlineScriptsRun()).toBe(false)
+    expect(scripts()).toHaveLength(0) // the probe is removed again
+    expect((window as any).__apxInlineProbe).toBeUndefined()
+    expect(runGlobalScript('var __fb = 3', 'fb1')).toBe(true)
+    expect((window as any).__fb).toBe(3)
+  })
+
+  it('runs as a classic inline <script> where the document executes them', () => {
+    // Emulate a browser: an appended inline script runs synchronously and an
+    // uncaught error is reported as an ErrorEvent on window.
+    const head = document.head
+    const append = head.appendChild.bind(head)
+    // (jsdom runs inline scripts in a separate realm, so its own run is disabled via `type`.)
+    vi.spyOn(head, 'appendChild').mockImplementation(<T extends Node>(n: T): T => {
+      const inline = n instanceof HTMLScriptElement && !n.src
+      if (inline) n.type = 'text/x-emulated'
+      const r = append(n)
+      if (inline) {
+        try { (0, eval)(n.textContent ?? '') } catch (err) {
+          window.dispatchEvent(new ErrorEvent('error', { error: err, message: String(err), cancelable: true }))
+        }
+      }
+      return r
+    })
+    resetInlineScriptProbe()
+    expect(inlineScriptsRun()).toBe(true)
+    expect(runGlobalScript('var __in = 4', 'in1')).toBe(true)
+    expect((window as any).__in).toBe(4)
+    expect(scripts().map((s) => s.textContent)).toEqual(['var __in = 4'])
+    const handler = vi.fn(); setAssetErrorHandler(handler)
+    expect(runGlobalScript('throw new Error("boom")', 'in2')).toBe(true)
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(handler).toHaveBeenCalledWith('script in2: boom')
+    expect(runGlobalScript('var __in = 5', 'in1')).toBe(false)
+    expect((window as any).__in).toBe(4)
+    // An error outside the script's run is not attributed to it.
+    handler.mockClear()
+    const swallow = (e: ErrorEvent) => e.preventDefault()
+    window.addEventListener('error', swallow)
+    window.dispatchEvent(new ErrorEvent('error', { message: 'later', cancelable: true }))
+    window.removeEventListener('error', swallow)
+    expect(handler).not.toHaveBeenCalled()
   })
 })
