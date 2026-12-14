@@ -22,6 +22,7 @@ import (
 const (
 	maxCachedFile  = 1 << 20  // files larger than this are read from the DB per request
 	maxCachedBytes = 64 << 20 // total size of the content LRU
+	maxStreams     = 4        // large files streamed at once; more requests wait
 )
 
 // ErrNotFound is returned for an unknown workspace, or an app that is not in it.
@@ -62,10 +63,14 @@ type Server struct {
 	items  map[contentKey]*list.Element
 	bytes  int
 	gen    uint64 // bumped on every invalidation; stale loads are not stored
+
+	streams    chan struct{} // one token per large file being streamed
+	afterChunk func()        // test hook: runs after each streamed chunk
 }
 
 func NewServer(gateway *pgxpool.Pool) *Server {
-	return &Server{pool: gateway, scopes: map[scopeKey]*scope{}, lru: list.New(), items: map[contentKey]*list.Element{}}
+	return &Server{pool: gateway, scopes: map[scopeKey]*scope{}, lru: list.New(), items: map[contentKey]*list.Element{},
+		streams: make(chan struct{}, maxStreams)}
 }
 
 // Invalidate drops all cached state of one workspace.
@@ -104,18 +109,20 @@ func (s *Server) removeLocked(el *list.Element) {
 // Listen blocks, invalidating workspaces as change notifications arrive,
 // until ctx ends or the connection fails.
 func (s *Server) Listen(ctx context.Context) error {
-	conn, err := s.pool.Acquire(ctx)
+	// A dedicated connection: LISTEN must not hold one of the pool's
+	// connections, which serve requests.
+	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig.Copy())
 	if err != nil {
 		return err
 	}
-	defer conn.Release()
+	defer conn.Close(context.Background())
 	if _, err := conn.Exec(ctx, "listen apx_static_changed"); err != nil {
 		return err
 	}
 	// Anything cached before LISTEN may have missed a notification.
 	s.invalidateAll()
 	for {
-		n, err := conn.Conn().WaitForNotification(ctx)
+		n, err := conn.WaitForNotification(ctx)
 		if err != nil {
 			return err
 		}
@@ -278,19 +285,17 @@ func etagMatches(header, etag string) bool {
 	return false
 }
 
-// stream serves a large file from the database in chunks, never holding it
-// whole in memory. One REPEATABLE READ transaction keeps the chunks consistent.
+// stream serves a large file from the database in 1 MiB chunks, never
+// holding it whole in memory. Each chunk is its own short query (no
+// connection is held while writing to a slow client) that only matches the
+// bytes whose SHA-256 the headers announced: when the file changes
+// mid-stream the response ends early, shorter than its Content-Length.
+// At most maxStreams files stream at once; further requests wait for a slot.
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, wsID int64, appID int, m Meta, versioned bool) {
 	ctx := r.Context()
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	defer tx.Rollback(ctx)
 	var h []byte
 	var size int64
-	err = tx.QueryRow(ctx, `select sha256, size from apx.static_file
+	err := s.pool.QueryRow(ctx, `select sha256, size from apx.static_file
 		where workspace_id = $1 and coalesce(app_id, 0) = $2 and path = $3`, wsID, appID, m.Path).Scan(&h, &size)
 	if errors.Is(err, pgx.ErrNoRows) {
 		http.NotFound(w, r)
@@ -307,20 +312,35 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, wsID int64, appI
 		return
 	}
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
 		return
 	}
+	select {
+	case s.streams <- struct{}{}:
+		defer func() { <-s.streams }()
+	case <-ctx.Done():
+		return // client gone while waiting for a slot
+	}
+	w.WriteHeader(http.StatusOK)
 	for off := int64(0); off < size; off += maxCachedFile {
 		var chunk []byte
-		if err := tx.QueryRow(ctx, `select substring(content from $4::int for $5::int) from apx.static_file
-			where workspace_id = $1 and coalesce(app_id, 0) = $2 and path = $3`,
-			wsID, appID, m.Path, off+1, maxCachedFile).Scan(&chunk); err != nil {
+		err := s.pool.QueryRow(ctx, `select substring(content from $4::int for $5::int) from apx.static_file
+			where workspace_id = $1 and coalesce(app_id, 0) = $2 and path = $3 and sha256 = $6`,
+			wsID, appID, m.Path, off+1, maxCachedFile, h).Scan(&chunk)
+		if errors.Is(err, pgx.ErrNoRows) {
+			slog.Warn("static file changed while streamed; response truncated", "path", r.URL.Path, "sent", off, "size", size)
+			return
+		}
+		if err != nil {
 			slog.Error("static file stream", "path", r.URL.Path, "err", err)
 			return // headers are sent; the short body tells the client
 		}
 		if _, err := w.Write(chunk); err != nil {
 			return
+		}
+		if s.afterChunk != nil {
+			s.afterChunk()
 		}
 	}
 }
