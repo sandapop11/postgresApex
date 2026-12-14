@@ -48,7 +48,7 @@ const usage = `usage:
   apx import <workspace> <dir>
   apx export <workspace> <appID> <dir>
   apx files import <workspace> <dir>   (workspace static files; dir holds the files directly)
-  apx files export <workspace> <dir>
+  apx files export <workspace> <dir>   (dir must be new or empty)
   apx user add <workspace> <username> [group ...]   (password from stdin)
   apx group grant <workspace> <group> <PERMISSION_KEY ...>
   apx serve
@@ -127,18 +127,7 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 			return errUsage
 		}
 		return withAdmin(ctx, cfg, func(admin *pgxpool.Pool) error {
-			if args[1] == "export" {
-				return staticfile.ExportWorkspace(ctx, admin, args[2], args[3])
-			}
-			files, err := staticfile.ReadDir(os.DirFS(args[3]), ".")
-			if err != nil {
-				return err
-			}
-			if err := staticfile.ImportWorkspace(ctx, admin, args[2], files); err != nil {
-				return err
-			}
-			fmt.Printf("imported %d workspace files into %s\n", len(files), args[2])
-			return nil
+			return filesCmd(ctx, admin, args[1], args[2], args[3], os.Stdout)
 		})
 
 	case "user":
@@ -176,6 +165,30 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		})
 	}
 	return errUsage
+}
+
+// filesCmd runs `apx files import|export <ws> <dir>`. Import makes the
+// workspace files exactly the content of dir, so a dir that does not exist
+// (a typo would otherwise delete every file) is refused; export refuses a dir
+// that is not new or empty.
+func filesCmd(ctx context.Context, admin *pgxpool.Pool, op, ws, dir string, out io.Writer) error {
+	if op == "export" {
+		return staticfile.ExportWorkspace(ctx, admin, ws, dir)
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	files, err := staticfile.ReadDir(os.DirFS(dir), ".")
+	if err != nil {
+		return err
+	}
+	c, err := staticfile.ImportWorkspaceCounts(ctx, admin, ws, files)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "imported %d workspace files into %s: %d added, %d changed, %d deleted\n",
+		len(files), ws, c.Added, c.Changed, c.Deleted)
+	return nil
 }
 
 // readPassword reads the first line of r as a password. The line ending

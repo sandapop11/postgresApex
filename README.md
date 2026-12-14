@@ -133,7 +133,7 @@ apx workspace create <name>
 apx import <workspace> <dir>                  (also imports <dir>/static/)
 apx export <workspace> <appID> <dir>          (also writes <dir>/static/)
 apx files import <workspace> <dir>            (workspace static files)
-apx files export <workspace> <dir>
+apx files export <workspace> <dir>            (dir must be new or empty)
 apx user add <workspace> <username> [group ...]   (password read from stdin)
 apx group grant <workspace> <group> <PERMISSION_KEY ...>
 apx serve
@@ -327,6 +327,10 @@ js_onload: |          # pages only
   apx files import <workspace> <dir>
   apx files export <workspace> <dir>
   ```
+
+  `apx files import` refuses a `<dir>` that does not exist (it would delete
+  every workspace file) and prints how many files were added, changed and
+  deleted; `apx files export` writes only into a new or empty directory.
 
   `apx dev <workspace> <dir> [--workspace-files <dir>]` also watches
   `<dir>/static/` and, when given, the workspace folder, and re-imports on
