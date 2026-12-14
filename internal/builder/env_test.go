@@ -61,12 +61,16 @@ func (e *env) importErrors() []error {
 type envOpts struct {
 	srcDir    string
 	noBuilder bool
+	filesDir  string
 }
 
 type envOpt func(*envOpts)
 
 // withAppDir copies this app dir instead of the default one.
 func withAppDir(src string) envOpt { return func(o *envOpts) { o.srcDir = src } }
+
+// withWorkspaceFiles configures the workspace files directory dir.
+func withWorkspaceFiles(dir string) envOpt { return func(o *envOpts) { o.filesDir = dir } }
 
 // withoutBuilderAPI leaves Deps.Builder nil.
 func withoutBuilderAPI() envOpt { return func(o *envOpts) { o.noBuilder = true } }
@@ -115,7 +119,11 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 		Dev:    true,
 	}
 	if !o.noBuilder {
-		e.api = builder.New(e.dir, tdb.Gateway, tdb.WS)
+		var fd *appdir.FilesDir
+		if o.filesDir != "" {
+			fd = &appdir.FilesDir{Path: o.filesDir, Workspace: target.Name, Admin: tdb.Admin, OnImport: func() {}}
+		}
+		e.api = builder.New(e.dir, fd, tdb.Gateway, tdb.WS)
 		deps.Builder = e.api
 	}
 	e.srv = httptest.NewServer(httpapi.New(deps))

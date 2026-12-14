@@ -81,8 +81,9 @@ func dev(ctx context.Context, cfg config.Config, ws, dir, filesDir string) error
 		if err := startWatch(ctx, dir, devDebounce, reimport); err != nil {
 			return nil, nil, fmt.Errorf("watch %s: %w", dir, err)
 		}
+		var fd *appdir.FilesDir
 		if filesDir != "" {
-			fd := &appdir.FilesDir{
+			fd = &appdir.FilesDir{
 				Path: filesDir, Workspace: ws, Admin: admin,
 				OnImport: func() {
 					fmt.Printf("apx dev: imported workspace files into %s\n", ws)
@@ -99,7 +100,7 @@ func dev(ctx context.Context, cfg config.Config, ws, dir, filesDir string) error
 				return nil, nil, fmt.Errorf("watch %s: %w", filesDir, err)
 			}
 		}
-		return events, builder.New(d, gateway, wsPools), nil
+		return events, builder.New(d, fd, gateway, wsPools), nil
 	})
 }
 

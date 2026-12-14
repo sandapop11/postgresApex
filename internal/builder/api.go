@@ -26,33 +26,39 @@ const PermissionKey = "Builder"
 // API serves the builder routes for one app directory.
 type API struct {
 	dir     *appdir.Dir
+	files   *appdir.FilesDir // nil when workspace files are not configured
 	gateway *pgxpool.Pool
 	ws      *wstx.Pools
 }
 
 // New returns the builder API editing dir.
-func New(dir *appdir.Dir, gateway *pgxpool.Pool, ws *wstx.Pools) *API {
-	return &API{dir: dir, gateway: gateway, ws: ws}
+func New(dir *appdir.Dir, files *appdir.FilesDir, gateway *pgxpool.Pool, ws *wstx.Pools) *API {
+	return &API{dir: dir, files: files, gateway: gateway, ws: ws}
 }
 
 // Mount registers every builder route as "<METHOD> /api/w/{ws}/builder/<path>".
 func (a *API) Mount(mux *http.ServeMux, guard func(h func(http.ResponseWriter, *http.Request, *auth.Session)) http.HandlerFunc) {
 	const base = "/api/w/{ws}/builder/"
 	for pattern, h := range map[string]func(http.ResponseWriter, *http.Request, *auth.Session){
-		"GET ping":                 a.ping,
-		"GET app":                  a.getApp,
-		"GET page/{no}":            a.getPage,
-		"POST page":                a.postPage,
-		"PUT page/{no}":            a.putPage,
-		"DELETE page/{no}":         a.deletePage,
-		"GET page/{no}/references": a.getReferences,
-		"PUT app/lovs":             a.putLOVs,
-		"PUT app/nav":              a.putNav,
-		"GET file":                 a.getFile,
-		"PUT file":                 a.putFile,
-		"GET schema/tables":        a.getTables,
-		"GET schema/columns":       a.getColumns,
-		"POST sql/validate":        a.postValidate,
+		"GET ping":                        a.ping,
+		"GET app":                         a.getApp,
+		"GET page/{no}":                   a.getPage,
+		"POST page":                       a.postPage,
+		"PUT page/{no}":                   a.putPage,
+		"DELETE page/{no}":                a.deletePage,
+		"GET page/{no}/references":        a.getReferences,
+		"PUT app/lovs":                    a.putLOVs,
+		"PUT app/nav":                     a.putNav,
+		"PUT app/assets":                  a.putAssets,
+		"GET static":                      a.getStatic,
+		"PUT static/{scope}/{path...}":    a.putStatic,
+		"DELETE static/{scope}/{path...}": a.deleteStatic,
+		"GET static-references/{scope}":   a.getStaticReferences,
+		"GET file":                        a.getFile,
+		"PUT file":                        a.putFile,
+		"GET schema/tables":               a.getTables,
+		"GET schema/columns":              a.getColumns,
+		"POST sql/validate":               a.postValidate,
 	} {
 		method, path, _ := strings.Cut(pattern, " ")
 		mux.HandleFunc(method+" "+base+path, guard(h))

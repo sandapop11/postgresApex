@@ -232,6 +232,10 @@ func (a *API) getApp(w http.ResponseWriter, _ *http.Request, _ *auth.Session) {
 		"workspace": a.dir.Workspace, "schema": schema, "home_page": l.App.HomePage,
 		"app_hash": hashes["app.yaml"], "pages": pages, "lovs": l.App.LOVs, "nav": nav,
 		"auth_keys": authKeys(l.App),
+		"assets": map[string]any{
+			"css_files": nonNil(l.App.CSSFiles), "js_files": nonNil(l.App.JSFiles),
+			"css": l.App.CSS, "js": l.App.JS,
+		},
 	})
 }
 
@@ -586,4 +590,11 @@ func withRawFile(l *yamlio.Loaded, rel string, data []byte) (*meta.App, error) {
 	}
 	l.App.Pages[p.No] = p
 	return l.App, settle(l.App)
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
