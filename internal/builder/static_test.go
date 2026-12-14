@@ -180,7 +180,6 @@ func TestPutAppAssets(t *testing.T) {
 	if st, out := s.call("PUT", "app/assets", body); st != 409 { // stale base_hash
 		t.Fatalf("stale: %d %v", st, out)
 	}
-	body["base_hash"] = assets["css"] // wrong on purpose
 	body["css_files"] = []string{"#APP_FILES#missing.css"}
 	body["base_hash"] = s.mustCall("GET", "app", nil)["app_hash"]
 	if st, out := s.call("PUT", "app/assets", body); st != 422 || !strings.Contains(out["error"].(string), "no such app file") {
