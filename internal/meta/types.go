@@ -95,6 +95,7 @@ type App struct {
 	JS             string                    `json:"js" yaml:"js,omitempty"`
 	CSSFiles       []string                  `json:"css_files" yaml:"css_files,omitempty"`
 	JSFiles        []string                  `json:"js_files" yaml:"js_files,omitempty"`
+	Theme          Theme                     `json:"theme" yaml:"theme,omitempty"`
 	Pages          map[int]*Page             `json:"pages" yaml:"-"`
 	LOVs           map[string]*LOV           `json:"lovs" yaml:"lovs,omitempty"`
 	Nav            []NavEntry                `json:"nav" yaml:"nav,omitempty"`

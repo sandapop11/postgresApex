@@ -8,3 +8,4 @@ nav:
   - {static_id: navigation, label: Navigation, seq: 30, target: {page: 4}, auth_key: Builder}
   - {static_id: static_files, label: Static files, seq: 40, target: {page: 7}, auth_key: Builder}
   - {static_id: application, label: Application, seq: 50, target: {page: 8}, auth_key: Builder}
+  - {static_id: theme, label: Theme, seq: 60, target: {page: 9}, auth_key: Builder}

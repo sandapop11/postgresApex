@@ -343,3 +343,39 @@ js_onload: |          # pages only
   global variable declarations", "JavaScript: execute when page loads").
 - Large media (a file can be 20 MB) bloats git history; use Git LFS for them.
   `demo/app/static/` shows a stylesheet and a logo used by the home page.
+
+### Theme
+
+An app's look lives in `app.yaml` under `theme:`; every field is optional and
+an app without one looks as before. The builder's **Theme** page edits it (and
+the application `name`) with a live preview.
+
+```yaml
+name: Craft orders              # shown in the header and the browser tab
+theme:
+  primary_color: "#0b7285"      # hex, or a Mantine color name (blue, teal, grape, ...)
+  color_scheme: light           # light | dark | auto (follows the device)
+  radius: sm                    # xs | sm | md | lg | xl
+  font_family: "Inter, sans-serif"
+  header:
+    logo: "#APP_FILES#img/logo.png"   # or an https:// URL
+    hide_name: false
+    background: "#0b7285"
+    color: "#ffffff"
+  nav:
+    layout: side                # side | top (menu in the header, children as dropdowns) | none
+    width: 240                  # side menu width, 160-400 px
+    background: "#f1f3f5"
+    color: "#212529"
+    show_icons: true
+  footer:
+    text: "© {year} Craft Ltd"  # no text, no footer; {year} is the current year
+    background: ""
+    color: ""
+```
+
+Colors are hex (`#rgb` or `#rrggbb`). With `show_icons`, a nav entry's `icon`
+is an image when it is a file token, a path or a URL (`#APP_FILES#img/home.svg`),
+and otherwise CSS classes on an `<i>` element — e.g. `fa fa-home` with Font
+Awesome loaded through the app's CSS files. On narrow screens a top menu folds
+into the menu drawer. Anything the theme does not cover belongs in app CSS.

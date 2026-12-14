@@ -50,6 +50,7 @@ func (a *API) Mount(mux *http.ServeMux, guard func(h func(http.ResponseWriter, *
 		"PUT app/lovs":                    a.putLOVs,
 		"PUT app/nav":                     a.putNav,
 		"PUT app/assets":                  a.putAssets,
+		"PUT app/theme":                   a.putTheme,
 		"GET static":                      a.getStatic,
 		"PUT static/{scope}/{path...}":    a.putStatic,
 		"DELETE static/{scope}/{path...}": a.deleteStatic,

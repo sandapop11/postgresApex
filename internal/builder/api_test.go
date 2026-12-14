@@ -63,8 +63,8 @@ func TestBootstrapIdempotent(t *testing.T) {
 		        (select count(*) from apx.page where app_id = 999999)`).Scan(&workspaces, &pages); err != nil {
 		t.Fatal(err)
 	}
-	if workspaces != 1 || pages != 8 {
-		t.Fatalf("workspaces %d pages %d, want 1 and 8", workspaces, pages)
+	if workspaces != 1 || pages != 9 {
+		t.Fatalf("workspaces %d pages %d, want 1 and 9", workspaces, pages)
 	}
 }
 

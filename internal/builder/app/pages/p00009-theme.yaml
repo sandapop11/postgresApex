@@ -1,0 +1,7 @@
+no: 9
+alias: theme
+title: Theme
+auth_key: Builder
+regions:
+  - static_id: theme
+    type: builder_theme

@@ -1,5 +1,6 @@
 // TypeScript mirrors of the Go meta types (internal/meta/types.go) and the builder API (internal/builder).
 // Field names are the Go JSON tags. Fields that Go omits when empty are optional.
+import type { ThemeSpec } from '../api/types'
 
 export interface Nav {
   page?: number
@@ -192,6 +193,7 @@ export interface BuilderApp {
   nav: NavEntry[]
   auth_keys: string[]
   assets?: AppAttributes
+  theme?: ThemeSpec
 }
 
 export interface AppAttributes {

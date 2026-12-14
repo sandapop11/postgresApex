@@ -1,4 +1,5 @@
 import type {
+  AppTheme,
   AppAssets, ClientPage, LOVRequest, LOVResult, Me, NavTree, RegionData, RegionDataRequest, SubmitResult, SavedView, ViewConfig,
 } from './types'
 
@@ -130,5 +131,8 @@ export const logout = (ws: string) => apiPost<{ ok: boolean }>(`/api/w/${encodeU
 export const getMe = (ws: string) => apiGet<Me>(`/api/w/${encodeURIComponent(ws)}/me`)
 export const getAppAssets = (ws: string, app: number | string) =>
   apiGet<AppAssets>(`/api/w/${encodeURIComponent(ws)}/app/${app}/assets`)
+
+export const getAppTheme = (ws: string, app: number | string) =>
+  apiGet<AppTheme>(`/api/w/${encodeURIComponent(ws)}/app/${app}/theme`)
 
 export const getNav = (ws: string, app: number | string) => apiGet<NavTree>(`/api/w/${encodeURIComponent(ws)}/app/${app}/nav`)

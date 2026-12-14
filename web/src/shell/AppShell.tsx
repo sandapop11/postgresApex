@@ -1,11 +1,23 @@
-import { AppShell as MAppShell, Alert, Burger, Button, Group, Loader, Title } from '@mantine/core'
+import { AppShell as MAppShell, Alert, Burger, Button, Group, Image, Loader, Text, Title } from '@mantine/core'
 import { useDisclosure, useLocalStorage } from '@mantine/hooks'
 import { useQuery } from '@tanstack/react-query'
+import { useEffect, type CSSProperties } from 'react'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { getMe, getNav, logout } from '../api/client'
+import { getAppTheme, getMe, getNav, logout } from '../api/client'
+import type { ThemeSpec } from '../api/types'
+import { footerText } from '../theme/theme'
+import { useAppTheme } from '../theme/ThemeHost'
 import { AppAssetsGate } from './AppAssetsGate'
 import { confirmLeave } from './leaveGuard'
-import { Nav } from './Nav'
+import { Nav, TopNav } from './Nav'
+
+const NO_THEME: ThemeSpec = {}
+
+/** Inline colors for a shell part; unset colors keep Mantine's. */
+const paint = (background?: string, color?: string): CSSProperties => ({
+  ...(background ? { background } : {}),
+  ...(color ? { color } : {}),
+})
 
 export function AppShell() {
   const { ws = '', app = '' } = useParams()
@@ -13,9 +25,15 @@ export function AppShell() {
   const navigate = useNavigate()
   const me = useQuery({ queryKey: ['me', ws], queryFn: () => getMe(ws), retry: false })
   const nav = useQuery({ queryKey: ['nav', ws, app], queryFn: () => getNav(ws, app), retry: false })
+  const look = useQuery({ queryKey: ['theme', ws, app], queryFn: () => getAppTheme(ws, app), retry: false, refetchOnWindowFocus: false })
+  const theme: ThemeSpec = look.data?.theme ?? NO_THEME
+  useAppTheme(look.data?.theme)
   // Desktop: the menu shows until hidden, and stays as left across reloads. Mobile: it opens over the page on demand.
   const [desktopOpen, setDesktopOpen] = useLocalStorage({ key: 'apx.nav.open', defaultValue: true })
   const [mobileOpen, mobile] = useDisclosure(false)
+
+  const name = typeof look.data?.name === 'string' ? look.data.name : ''
+  useEffect(() => { if (name) document.title = name }, [name])
 
   async function onLogout() {
     if (!(await confirmLeave())) return
@@ -24,30 +42,59 @@ export function AppShell() {
     navigate(`/w/${ws}/login`, { replace: true })
   }
 
+  const header = theme.header ?? {}
+  const navT = theme.nav ?? {}
+  const layout = navT.layout || 'side'
+  const footer = theme.footer?.text ? theme.footer : undefined
+  const showIcons = !!navT.show_icons
+  const navTree = nav.data && Array.isArray(nav.data) ? nav.data : undefined
+  // Top layout: the menu sits in the header on desktop, and in a drawer-like navbar on mobile.
+  const navbar = layout === 'none' ? undefined : {
+    width: navT.width || 240, breakpoint: 'sm',
+    collapsed: { desktop: layout === 'top' || !desktopOpen, mobile: !mobileOpen },
+  }
+
   return (
-    <MAppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: 'sm', collapsed: { desktop: !desktopOpen, mobile: !mobileOpen } }} padding="md">
-      <MAppShell.Header>
-        <Group h="100%" px="md" justify="space-between">
-          <Group gap="sm">
-            <Burger opened={mobileOpen} onClick={mobile.toggle} hiddenFrom="sm" size="sm" aria-label="Toggle menu" data-testid="nav-toggle-mobile" />
-            <Burger
-              opened={desktopOpen} onClick={() => setDesktopOpen((o) => !o)} visibleFrom="sm" size="sm"
-              aria-label={desktopOpen ? 'Hide menu' : 'Show menu'} data-testid="nav-toggle"
-            />
-            <Title order={4}>APX</Title>
+    <MAppShell header={{ height: 56 }} navbar={navbar} footer={footer ? { height: 36 } : undefined} padding="md">
+      <MAppShell.Header style={paint(header.background, header.color)} data-testid="app-header">
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap">
+            {layout !== 'none' && (
+              <Burger opened={mobileOpen} onClick={mobile.toggle} hiddenFrom="sm" size="sm" color={header.color} aria-label="Toggle menu" data-testid="nav-toggle-mobile" />
+            )}
+            {layout === 'side' && (
+              <Burger
+                opened={desktopOpen} onClick={() => setDesktopOpen((o) => !o)} visibleFrom="sm" size="sm" color={header.color}
+                aria-label={desktopOpen ? 'Hide menu' : 'Show menu'} data-testid="nav-toggle"
+              />
+            )}
+            {header.logo && <Image src={header.logo} alt={name || 'Logo'} h={32} w="auto" fit="contain" data-testid="app-logo" />}
+            {!header.hide_name && <Title order={4} c={header.color ? 'inherit' : undefined} data-testid="app-name">{look.isPending ? '' : name || 'APX'}</Title>}
           </Group>
-          <Group>
+          {layout === 'top' && navTree && (
+            <Group visibleFrom="sm" style={{ flex: 1, minWidth: 0 }} px="md" data-testid="top-nav">
+              <TopNav ws={ws} app={app} entries={navTree} activePath={pathname} showIcons={showIcons} color={header.color} />
+            </Group>
+          )}
+          <Group wrap="nowrap">
             {me.data && <span>{me.data.username}</span>}
-            <Button variant="subtle" size="xs" onClick={onLogout}>Log out</Button>
+            <Button variant="subtle" size="xs" c={header.color ? 'inherit' : undefined} onClick={onLogout}>Log out</Button>
           </Group>
         </Group>
       </MAppShell.Header>
-      <MAppShell.Navbar p="xs">
-        {nav.isPending && <Loader size="sm" m="sm" />}
-        {nav.error && <Alert color="red">{nav.error.message}</Alert>}
-        {nav.data && <Nav ws={ws} app={app} entries={nav.data} activePath={pathname} />}
-      </MAppShell.Navbar>
+      {navbar && (
+        <MAppShell.Navbar p="xs" style={paint(navT.background, navT.color)} data-testid="app-navbar">
+          {nav.isPending && <Loader size="sm" m="sm" />}
+          {nav.error && <Alert color="red">{nav.error.message}</Alert>}
+          {navTree && <Nav ws={ws} app={app} entries={navTree} activePath={pathname} showIcons={showIcons} />}
+        </MAppShell.Navbar>
+      )}
       <MAppShell.Main><AppAssetsGate ws={ws} app={app}><Outlet /></AppAssetsGate></MAppShell.Main>
+      {footer && (
+        <MAppShell.Footer style={paint(footer.background, footer.color)} data-testid="app-footer">
+          <Group h="100%" px="md" justify="center"><Text size="sm" c="inherit">{footerText(footer.text ?? '')}</Text></Group>
+        </MAppShell.Footer>
+      )}
     </MAppShell>
   )
 }

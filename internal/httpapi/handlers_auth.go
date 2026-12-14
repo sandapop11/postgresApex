@@ -197,3 +197,36 @@ func (s *server) handleAppAssets(w http.ResponseWriter, r *http.Request, sess *a
 		Files: runtime.FileBases{App: b.App, Workspace: b.Workspace},
 	})
 }
+
+// AppTheme is an app's name and look, with the header logo resolved to a URL.
+type AppTheme struct {
+	Name  string     `json:"name"`
+	Theme meta.Theme `json:"theme"`
+}
+
+func (s *server) handleAppTheme(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	id, err := appID(r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	app, err := s.Cache.App(r.Context(), sess.Workspace, id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !auth.Allowed(sess.Permissions, app.AuthKey) {
+		s.fail(w, runtime.ErrForbidden)
+		return
+	}
+	th := app.Theme
+	if th.Header.Logo != "" {
+		b, err := s.bases(r.Context(), sess.Workspace, id)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		th.Header.Logo = b.Resolve(th.Header.Logo)
+	}
+	writeJSON(w, http.StatusOK, AppTheme{Name: app.Name, Theme: th})
+}

@@ -45,6 +45,9 @@ func Validate(app *meta.App) error {
 	if err := validateFileList("app.yaml", "js_files", app.JSFiles); err != nil {
 		return err
 	}
+	if err := validateTheme(app.Theme); err != nil {
+		return fmt.Errorf("app.yaml: theme: %w", err)
+	}
 	for _, no := range sortedPageNos(app.Pages) {
 		p := app.Pages[no]
 		pg := fmt.Sprintf("page %d", p.No)
@@ -334,13 +337,13 @@ func strList(s []string) []string {
 
 func writeApp(ctx context.Context, tx pgx.Tx, wsID int64, app *meta.App) error {
 	b := &batch{ctx: ctx, tx: tx}
-	b.exec(`insert into apx.app(id, workspace_id, alias, name, version, home_page, auth_key, css, js, css_files, js_files)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	b.exec(`insert into apx.app(id, workspace_id, alias, name, version, home_page, auth_key, css, js, css_files, js_files, theme)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		on conflict (id) do update set alias = excluded.alias, name = excluded.name, version = excluded.version,
 			home_page = excluded.home_page, auth_key = excluded.auth_key, css = excluded.css, js = excluded.js,
-			css_files = excluded.css_files, js_files = excluded.js_files`,
+			css_files = excluded.css_files, js_files = excluded.js_files, theme = excluded.theme`,
 		app.ID, wsID, app.Alias, app.Name, app.Version, app.HomePage, app.AuthKey, app.CSS, app.JS,
-		strList(app.CSSFiles), strList(app.JSFiles))
+		strList(app.CSSFiles), strList(app.JSFiles), app.Theme)
 	for _, t := range []string{"page", "lov", "nav_entry", "app_item", "print_template"} {
 		b.exec("delete from apx."+t+" where app_id = $1", app.ID)
 	}

@@ -114,6 +114,23 @@ export interface FileBases {
   workspace: string
 }
 
+/** An app's look (app.yaml "theme:"); every field optional. */
+export interface ThemeSpec {
+  primary_color?: string
+  color_scheme?: 'light' | 'dark' | 'auto' | ''
+  radius?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | ''
+  font_family?: string
+  header?: { logo?: string; hide_name?: boolean; background?: string; color?: string }
+  nav?: { layout?: 'side' | 'top' | 'none' | ''; width?: number; background?: string; color?: string; show_icons?: boolean }
+  footer?: { text?: string; background?: string; color?: string }
+}
+
+/** GET /app/{app}/theme: the app's name and theme, the header logo resolved to a URL. */
+export interface AppTheme {
+  name: string
+  theme: ThemeSpec
+}
+
 export interface AppAssets {
   css_files: string[]
   js_files: string[]

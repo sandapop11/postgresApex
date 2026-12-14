@@ -50,9 +50,10 @@ func LoadApp(ctx context.Context, q Querier, workspace string, appID int) (*App,
 		JS       string   `db:"js"`
 		CSSFiles []string `db:"css_files"`
 		JSFiles  []string `db:"js_files"`
+		Theme    Theme    `db:"theme"`
 	}
 	apps, err := queryAll[appRow](ctx, q, `
-		select a.id, a.alias, a.name, a.version, a.home_page, a.auth_key, a.css, a.js, a.css_files, a.js_files
+		select a.id, a.alias, a.name, a.version, a.home_page, a.auth_key, a.css, a.js, a.css_files, a.js_files, a.theme
 		from apx.app a join apx.workspace w on w.id = a.workspace_id
 		where w.name = $1 and a.id = $2`, workspace, appID)
 	if err != nil {
@@ -65,7 +66,7 @@ func LoadApp(ctx context.Context, q Querier, workspace string, appID int) (*App,
 	app := &App{
 		ID: ar.ID, Workspace: workspace, Alias: ar.Alias, Name: ar.Name, Version: ar.Version,
 		HomePage: ar.HomePage, AuthKey: ar.AuthKey, CSS: ar.CSS, JS: ar.JS,
-		CSSFiles: nilIfEmpty(ar.CSSFiles), JSFiles: nilIfEmpty(ar.JSFiles),
+		CSSFiles: nilIfEmpty(ar.CSSFiles), JSFiles: nilIfEmpty(ar.JSFiles), Theme: ar.Theme,
 		Pages: map[int]*Page{}, LOVs: map[string]*LOV{}, PrintTemplates: map[string]*PrintTemplate{},
 	}
 

@@ -22,12 +22,12 @@ export function startDevReload(qc: QueryClient, { immediate, onError }: DevReloa
     unsubscribe?.()
     es = new EventSource('/api/dev/events')
     es.addEventListener('reload', (e) => {
-      // The event data is the reloaded app's id. Page keys are ['page', ws, app, ...] and nav keys ['nav', ws, app] and assets keys ['assets', ws, app],
+      // The event data is the reloaded app's id. Page keys are ['page', ws, app, ...] and nav keys ['nav', ws, app] and assets keys ['assets', ws, app] and theme keys ['theme', ws, app],
       // so only that app's queries are refetched (the builder app must survive a reload of the app being edited).
       // Without a numeric id, everything is invalidated.
       const id = e instanceof MessageEvent && typeof e.data === 'string' ? e.data.trim() : ''
       const only = /^\d+$/.test(id)
-      for (const kind of ['page', 'nav', 'assets']) {
+      for (const kind of ['page', 'nav', 'assets', 'theme']) {
         void qc.invalidateQueries({
           predicate: (q) => q.queryKey[0] === kind && (!only || String(q.queryKey[2]) === id),
         })

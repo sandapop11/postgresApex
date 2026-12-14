@@ -376,3 +376,40 @@ test('page css leaves with the page', async ({ page }) => {
   await frame.getByRole('link', { name: 'Home' }).click()
   await expect(frame.locator('body')).toHaveCSS('outline-width', '3px')
 })
+
+test('theme: name, header color, top menu and footer reach the app', async ({ page }) => {
+  await builderLogin(page)
+  await page.goto(builderPage(9))
+  await expect(page.getByRole('heading', { name: 'Theme', level: 1 })).toBeVisible()
+  const name = page.getByLabel(/^Application name/)
+  await name.fill('Craft orders')
+  await page.getByLabel('Header background').fill('#0b7285')
+  await page.getByLabel('Header text', { exact: true }).fill('#ffffff')
+  await page.getByText('Top', { exact: true }).click()
+  await page.getByLabel('Footer text', { exact: true }).fill('© {year} Craft Ltd')
+  const year = String(new Date().getFullYear())
+  await expect(page.getByTestId('preview-footer')).toHaveText(`© ${year} Craft Ltd`)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => fs.readFileSync(path.join(APP_DIR, 'app.yaml'), 'utf8')).toContain('layout: top')
+  const yml = fs.readFileSync(path.join(APP_DIR, 'app.yaml'), 'utf8')
+  expect(yml).toContain('name: Craft orders')
+  expect(yml).toContain('background: \'#0b7285\'')
+
+  // The app itself at full width (the narrow preview pane would show the mobile menu instead).
+  await page.goto(`/w/${DEMO_WS}/login`)
+  await signIn(page, 'admin', DEMO_USERS.admin.password)
+  await expect(page.getByTestId('app-name')).toHaveText('Craft orders')
+  await expect(page).toHaveTitle('Craft orders')
+  await expect(page.getByTestId('app-header')).toHaveCSS('background-color', 'rgb(11, 114, 133)')
+  const top = page.getByTestId('top-nav')
+  await top.getByRole('link', { name: 'Craftsmen' }).click()
+  await expect(page.getByRole('heading', { name: 'Craftsmen', level: 1 })).toBeVisible()
+  await expect(page.getByTestId('app-navbar')).not.toBeInViewport() // collapsed off-screen on desktop
+  await expect(page.getByTestId('app-footer')).toHaveText(`© ${year} Craft Ltd`)
+
+  // Back to the side menu (demo.spec.ts runs on this app next).
+  await page.goto(builderPage(9))
+  await page.getByText('Side', { exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => fs.readFileSync(path.join(APP_DIR, 'app.yaml'), 'utf8')).not.toContain('layout: top')
+})

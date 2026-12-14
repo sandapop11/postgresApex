@@ -236,6 +236,7 @@ func (a *API) getApp(w http.ResponseWriter, _ *http.Request, _ *auth.Session) {
 			"css_files": nonNil(l.App.CSSFiles), "js_files": nonNil(l.App.JSFiles),
 			"css": l.App.CSS, "js": l.App.JS,
 		},
+		"theme": l.App.Theme,
 	})
 }
 

@@ -1,3 +1,4 @@
+import type { ThemeSpec } from '../api/types'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import type {
   AppAttributes, BuilderApp, ColumnInfo, LOV, NavEntry, Page, PageDoc, Reference, SqlCheck, StaticListing, StaticReference, StaticScope, TableInfo, WizardRequest,
@@ -35,6 +36,8 @@ export const builderApi = {
     (await apiGet<{ references: StaticReference[] }>(`${base}/static-references/${scope}?${q({ path })}`)).references,
   saveAssets: (assets: AppAttributes, baseHash: string) =>
     apiPut<{ hash: string }>(`${base}/app/assets`, { ...assets, base_hash: baseHash }),
+  saveTheme: (name: string, theme: ThemeSpec, baseHash: string) =>
+    apiPut<{ hash: string }>(`${base}/app/theme`, { name, theme, base_hash: baseHash }),
   file: (path: string) => apiGet<{ path: string; content: string; hash: string }>(`${base}/file?${q({ path })}`),
   saveFile: (path: string, content: string, baseHash: string) =>
     apiPut<{ hash: string }>(`${base}/file`, { path, content, base_hash: baseHash }),

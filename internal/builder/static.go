@@ -256,6 +256,9 @@ func StaticReferences(app *meta.App, token, p string) []staticRef {
 	list("app.yaml js_files", app.JSFiles)
 	text("app.yaml css", app.CSS)
 	text("app.yaml js", app.JS)
+	if app.Theme.Header.Logo != "" {
+		list("app.yaml theme header logo", []string{app.Theme.Header.Logo})
+	}
 	for _, no := range sortedPageNos(app) {
 		pg := app.Pages[no]
 		pre := fmt.Sprintf("page %d ", no)

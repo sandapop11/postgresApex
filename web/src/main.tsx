@@ -4,7 +4,6 @@ import '@mantine/notifications/styles.css'
 import '@mantine/dates/styles.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MantineProvider } from '@mantine/core'
 import { ModalsProvider } from '@mantine/modals'
 import { Notifications } from '@mantine/notifications'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -12,6 +11,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { AppRoutes } from './AppRoutes'
 import { startDevReload } from './devReload'
 import { installLeaveGuard } from './shell/leaveGuard'
+import { ThemeHost } from './theme/ThemeHost'
 import { notify } from './render/ui'
 import { setAssetErrorHandler } from './render/assets'
 import type { Me } from './api/types'
@@ -38,7 +38,7 @@ installLeaveGuard()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MantineProvider>
+    <ThemeHost>
       <ModalsProvider>
         <Notifications />
         <QueryClientProvider client={queryClient}>
@@ -47,6 +47,6 @@ createRoot(document.getElementById('root')!).render(
           </BrowserRouter>
         </QueryClientProvider>
       </ModalsProvider>
-    </MantineProvider>
+    </ThemeHost>
   </StrictMode>,
 )

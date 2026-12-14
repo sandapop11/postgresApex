@@ -24,5 +24,6 @@ registerRegion('builder_lov_editor', lazyRegion(() => import('../builder/editors
 registerRegion('builder_nav_editor', lazyRegion(() => import('../builder/editors/NavEditor')))
 registerRegion('builder_static_files', lazyRegion(() => import('../builder/editors/StaticFilesEditor')))
 registerRegion('builder_app_attributes', lazyRegion(() => import('../builder/editors/AppAttributesEditor')))
+registerRegion('builder_theme', lazyRegion(() => import('../builder/editors/ThemeEditor')))
 registerRegion('builder_create_page', lazyRegion(() => import('../builder/wizard/CreatePage')))
 registerRegion('builder_yaml_editor', lazyRegion(() => import('../builder/editors/YamlEditor')))

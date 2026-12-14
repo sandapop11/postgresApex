@@ -318,3 +318,44 @@ func TestPageFilesResolved(t *testing.T) {
 		t.Errorf("js_files %v", p.JSFiles)
 	}
 }
+
+func TestAppThemeResolved(t *testing.T) {
+	e := newEnv(t)
+	ws := e.assetsApp("Admin")
+	e.exec(`update apx.app set name = 'Acme', theme = '{"primary_color":"teal","header":{"logo":"#APP_FILES#app.css"},"nav":{"layout":"top"}}' where id = 100`)
+	c := e.login(ws, "alice", "pw")
+	if res := e.do("GET", "/api/w/"+ws+"/app/100/theme", "", c, false); res.StatusCode != 403 {
+		t.Fatalf("no app auth key: status %d, want 403", res.StatusCode)
+	}
+	e.exec(`insert into apx.group_permission select id, 'Admin' from apx.user_group where workspace_id = (select id from apx.workspace where name = $1)`, ws)
+	c = e.login(ws, "alice", "pw")
+	res := e.do("GET", "/api/w/"+ws+"/app/100/theme", "", c, false)
+	if res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var a struct {
+		Name  string `json:"name"`
+		Theme struct {
+			PrimaryColor string `json:"primary_color"`
+			Header       struct {
+				Logo string `json:"logo"`
+			} `json:"header"`
+			Nav struct {
+				Layout string `json:"layout"`
+			} `json:"nav"`
+		} `json:"theme"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&a); err != nil {
+		t.Fatal(err)
+	}
+	if a.Name != "Acme" || a.Theme.PrimaryColor != "teal" || a.Theme.Nav.Layout != "top" {
+		t.Errorf("theme %+v", a)
+	}
+	prefix := "/static/w/" + ws + "/app/100/v"
+	if !strings.HasPrefix(a.Theme.Header.Logo, prefix) || !strings.HasSuffix(a.Theme.Header.Logo, "/app.css") {
+		t.Errorf("logo %q", a.Theme.Header.Logo)
+	}
+	if res := e.do("GET", "/api/w/"+ws+"/app/100/theme", "", nil, false); res.StatusCode != 401 {
+		t.Errorf("no session: status %d, want 401", res.StatusCode)
+	}
+}
