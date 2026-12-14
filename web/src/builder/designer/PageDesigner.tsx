@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
+import { useLocalStorage } from '@mantine/hooks'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { Alert, Box, Loader, Paper, ScrollArea, Text } from '@mantine/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
@@ -14,12 +15,19 @@ import { Canvas, dropAction, innermostCollision, type DragData } from './Canvas'
 import { Palette } from './Palette'
 import { Preview, reloadPreview } from './Preview'
 import { SaveBar, SaveDialogs, useSave } from './SaveBar'
+import { Splitter } from './Splitter'
 import { Tree } from './Tree'
 
 const DESIGNER_PAGE = 2 // builder app pages (internal/builder/app/pages)
 const YAML_PAGE = 6
 
-/** The Page Designer: component tree | canvas (+ palette, preview) | property panel. The page of the target number is edited in a reducer. */
+/** Panel sizes in px (left/right column widths, height of the tree/canvas/property row) and their drag limits. */
+type Layout = { left: number; right: number; top: number }
+const DEFAULT_LAYOUT: Layout = { left: 240, right: 320, top: 600 }
+const LIMITS: Record<keyof Layout, [number, number]> = { left: [160, 520], right: [240, 720], top: [240, 1600] }
+
+/** The Page Designer: component tree | canvas (+ preview) | property panel, with the palette tabs full width below.
+ * Column widths and the row height are resized by dragging the dividers, and remembered. The page of the target number is edited in a reducer. */
 export default function PageDesigner({ region }: RegionProps) {
   const { values, openTarget, events } = usePage()
   const no = Number(values.P2_PAGE)
@@ -35,6 +43,14 @@ export default function PageDesigner({ region }: RegionProps) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const [dragging, setDragging] = useState<string | null>(null)
+  const [layout, setLayout] = useLocalStorage<Layout>({ key: 'apx.designer.layout', defaultValue: DEFAULT_LAYOUT })
+  const size = { ...DEFAULT_LAYOUT, ...layout }
+  const resize = (k: keyof Layout, d: number) =>
+    setLayout((l) => {
+      const cur = { ...DEFAULT_LAYOUT, ...l }
+      const [min, max] = LIMITS[k]
+      return { ...cur, [k]: Math.min(max, Math.max(min, cur[k] + d)) }
+    })
 
   // Fetched once per page number (and on explicit Reload), never by a query: a dev reload after a save
   // invalidates queries and must not replace the state being edited.
@@ -122,19 +138,25 @@ export default function PageDesigner({ region }: RegionProps) {
       />
       <SaveDialogs stale={s.stale} error={s.error} onReload={() => { void s.doReload() }} onCancel={s.dismissStale} onDismissError={s.dismissError} />
       <DndContext sensors={sensors} collisionDetection={innermostCollision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
-        <div style={{ display: 'grid', gridTemplateColumns: '240px minmax(0, 1fr) 320px', gap: 8, alignItems: 'start' }}>
-          <Paper withBorder p="xs">
+        <div
+          style={{ display: 'grid', gridTemplateColumns: `${size.left}px 4px minmax(0, 1fr) 4px ${size.right}px`, gap: 4, alignItems: 'stretch' }}
+        >
+          <Paper withBorder p="xs" style={{ display: 'flex', flexDirection: 'column', height: size.top }}>
             <Text size="xs" fw={700} mb={4}>COMPONENTS</Text>
-            <ScrollArea h={260}><Tree page={state.page} selected={state.selected} dispatch={dispatch} /></ScrollArea>
-            <Text size="xs" fw={700} my={4}>PALETTE</Text>
-            <ScrollArea h={300}><Palette onAdd={add} /></ScrollArea>
+            <ScrollArea style={{ flex: 1, minHeight: 0 }}><Tree page={state.page} selected={state.selected} dispatch={dispatch} /></ScrollArea>
           </Paper>
-          <Paper withBorder>
+          <Splitter axis="x" label="Resize components panel" testId="split-left" onDrag={(d) => resize('left', d)} />
+          <Paper withBorder style={{ height: size.top, overflow: 'auto' }}>
             <Canvas page={state.page} selected={state.selected} dispatch={dispatch} />
             {previewOn && app.data && <Preview app={app.data} no={no} frameRef={frame} />}
           </Paper>
-          <Paper withBorder p="xs">
+          <Splitter axis="x" label="Resize property panel" testId="split-right" onDrag={(d) => resize('right', -d)} />
+          <Paper withBorder p="xs" style={{ height: size.top, overflow: 'auto' }}>
             {app.data && <PropertyPanel state={state} dispatch={dispatch} app={app.data} />}
+          </Paper>
+          <Splitter axis="y" label="Resize panels height" testId="split-top" onDrag={(d) => resize('top', d)} style={{ gridColumn: '1 / -1' }} />
+          <Paper withBorder p="xs" style={{ gridColumn: '1 / -1' }} data-testid="palette">
+            <Palette onAdd={add} />
           </Paper>
         </div>
         <DragOverlay dropAnimation={null}>

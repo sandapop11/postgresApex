@@ -1,17 +1,23 @@
-no: 1
+"no": 1
 alias: home
 title: Home
+mode: normal
 regions:
   - static_id: welcome
+    seq: 10
     type: static
     title: Welcome
+    col_span: 12
+    source_type: none
     settings:
       template: |-
         Welcome, &APP_USER.! This is sssss the APX demo ERP for a jewelry workshop.
         Open Orders to browse, create and track orders through the workshop.
   - static_id: by_status
+    seq: 20
     type: chart
     title: Orders by status
+    col_span: 4
     source_type: sql
     source: |
       select s.name as status, count(o.id) as orders
@@ -19,4 +25,39 @@ regions:
         left join orders o on o.status_id = s.id
        group by s.id, s.name, s.seq
        order by s.seq
-    settings: {chart_type: line, label_column: status, value_columns: [orders]}
+    settings:
+      chart_type: line
+      label_column: status
+      value_columns:
+        - orders
+  - static_id: region1
+    seq: 30
+    type: static
+    col_span: 12
+    source_type: none
+items:
+  - name: P1_ITEM1
+    seq: 10
+    region_static_id: welcome
+    type: multi_select
+    label: Name
+    source_type: none
+    source: select name,setting from pg_settings
+    lov_name: yes_no
+    col_span: 4
+  - name: P1_ITEM3
+    seq: 10
+    region_static_id: region1
+    type: text
+    source_type: none
+  - name: P1_ITEM2
+    seq: 20
+    region_static_id: welcome
+    type: password
+    source_type: none
+computations:
+  - static_id: computation1
+    seq: 10
+    item_name: ""
+    point: submit
+    type: static

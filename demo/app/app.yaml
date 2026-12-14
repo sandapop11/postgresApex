@@ -4,39 +4,67 @@ name: Demo ERP
 version: "1.0"
 home_page: 1
 auth_key: Order_View
-nav:
-  - {static_id: home, label: Home, icon: home, target: {page: 1}}
-  - {static_id: orders, label: Orders, icon: list, target: {page: 2}}
-  - {static_id: craftsmen, label: Craftsmen, icon: users, target: {page: 6}}
 lovs:
-  customers:
-    type: sql
-    sql: select name || ' (' || coalesce(phone, '-') || ')' as d, id as r from customer
-  yes_no:
-    type: static
-    static_values:
-      - {display: "Yes", return: "t"}
-      - {display: "No", return: "f"}
-  jewelry_types:
-    type: sql
-    sql: select name, id from jewelry_type
-  statuses:
-    type: sql
-    sql: select name, id from order_status
   craftsmen:
     type: sql
     sql: select name, id from craftsman where active
+  customers:
+    type: sql
+    sql: select name || ' (' || coalesce(phone, '-') || ')' as d, id as r from customer
+  ddd:
+    type: sql
+    sql: select name,setting from pg_settings
+  jewelry_types:
+    type: sql
+    sql: select name, id from jewelry_type
   karat:
     type: static
     static_values:
-      - {display: "14K", return: "14"}
-      - {display: "18K", return: "18"}
-      - {display: "22K", return: "22"}
-      - {display: "24K", return: "24"}
+      - display: 14K
+        return: "14"
+      - display: 18K
+        return: "18"
+      - display: 22K
+        return: "22"
+      - display: 24K
+        return: "24"
+  statuses:
+    type: sql
+    sql: select name, id from order_status
+  yes_no:
+    type: static
+    static_values:
+      - display: "Yes"
+        return: t
+      - display: "No"
+        return: f
+nav:
+  - static_id: home
+    seq: 10
+    label: Home
+    icon: home
+    target:
+      page: 1
+  - static_id: craftsmen
+    seq: 20
+    label: Craftsmen
+    icon: users
+    target:
+      page: 6
+  - static_id: orders
+    seq: 30
+    label: Orders
+    icon: list
+    target:
+      page: 2
+  - static_id: nav1
+    parent_static_id: home
+    seq: 40
+    label: New entry
+    target:
+      page: 3
 print_templates:
   job_card:
-    page_size: A5
-    auth_key: CostPrice_View # shows the estimate price
     data_sql: |
       select o.id, c.name as customer, c.phone, c.city, t.name as jewelry_type, s.name as status,
              o.order_date, o.delivery_date, o.estimate_price, o.gold_karat, o.photo_file_id, o.remarks,
@@ -81,3 +109,5 @@ print_templates:
       </table>
       {{end}}
       <p style="font-size: 10px; margin-top: 12px;">Printed {{.Today}}</p>
+    page_size: A5
+    auth_key: CostPrice_View

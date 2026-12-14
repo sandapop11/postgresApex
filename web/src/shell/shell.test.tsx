@@ -104,3 +104,15 @@ describe('safeNext', () => {
     }
   })
 })
+
+it('the menu toggle hides and shows the navigation, and remembers it', async () => {
+  localStorage.removeItem('apx.nav.open')
+  renderAt('/w/demo/app/100/page/3')
+  const toggle = await screen.findByTestId('nav-toggle')
+  expect(toggle.getAttribute('aria-label')).toBe('Hide menu')
+  fireEvent.click(toggle)
+  await waitFor(() => expect(screen.getByTestId('nav-toggle').getAttribute('aria-label')).toBe('Show menu'))
+  expect(localStorage.getItem('apx.nav.open')).toBe('false')
+  fireEvent.click(screen.getByTestId('nav-toggle'))
+  await waitFor(() => expect(localStorage.getItem('apx.nav.open')).toBe('true'))
+})

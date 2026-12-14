@@ -240,3 +240,16 @@ it('PageDesigner keeps its edits when the YAML editor closes without changing th
   expect(screen.queryByText('This page changed on disk')).toBeNull()
   expect(saveBtn().disabled).toBe(false)
 })
+
+it('PageDesigner panels resize from their dividers, within limits, and remember the sizes', async () => {
+  localStorage.removeItem('apx.designer.layout')
+  show()
+  const left = await screen.findByTestId('split-left')
+  const grid = () => (left.parentElement as HTMLElement).style.gridTemplateColumns
+  expect(grid()).toBe('240px 4px minmax(0px, 1fr) 4px 320px')
+  fireEvent.keyDown(left, { key: 'ArrowRight', shiftKey: true })
+  fireEvent.keyDown(screen.getByTestId('split-right'), { key: 'ArrowLeft' }) // dragging left widens the right panel
+  await waitFor(() => expect(grid()).toBe('280px 4px minmax(0px, 1fr) 4px 330px'))
+  for (let i = 0; i < 20; i++) fireEvent.keyDown(screen.getByTestId('split-top'), { key: 'ArrowUp', shiftKey: true })
+  await waitFor(() => expect(JSON.parse(localStorage.getItem('apx.designer.layout') ?? '{}')).toEqual({ left: 280, right: 330, top: 240 }))
+})

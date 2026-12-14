@@ -108,6 +108,7 @@ test('drag an item into a region, save, see it in the preview', async ({ page })
   await expect(frame.getByRole('heading', { name: 'Order', level: 1 })).toBeVisible()
   await expect(frame.getByLabel('Note')).toHaveCount(0)
 
+  await page.getByTestId('palette-tab-item').click()
   await drag(page, page.getByTestId('palette-item-text'), page.getByTestId('region-order'))
   const item = page.getByTestId('item-P4_ITEM1')
   await expect(item).toBeVisible()

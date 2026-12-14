@@ -1,4 +1,5 @@
-import { AppShell as MAppShell, Alert, Button, Group, Loader, Title } from '@mantine/core'
+import { AppShell as MAppShell, Alert, Burger, Button, Group, Loader, Title } from '@mantine/core'
+import { useDisclosure, useLocalStorage } from '@mantine/hooks'
 import { useQuery } from '@tanstack/react-query'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { getMe, getNav, logout } from '../api/client'
@@ -11,6 +12,9 @@ export function AppShell() {
   const navigate = useNavigate()
   const me = useQuery({ queryKey: ['me', ws], queryFn: () => getMe(ws), retry: false })
   const nav = useQuery({ queryKey: ['nav', ws, app], queryFn: () => getNav(ws, app), retry: false })
+  // Desktop: the menu shows until hidden, and stays as left across reloads. Mobile: it opens over the page on demand.
+  const [desktopOpen, setDesktopOpen] = useLocalStorage({ key: 'apx.nav.open', defaultValue: true })
+  const [mobileOpen, mobile] = useDisclosure(false)
 
   async function onLogout() {
     if (!(await confirmLeave())) return
@@ -20,10 +24,17 @@ export function AppShell() {
   }
 
   return (
-    <MAppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: 'sm' }} padding="md">
+    <MAppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: 'sm', collapsed: { desktop: !desktopOpen, mobile: !mobileOpen } }} padding="md">
       <MAppShell.Header>
         <Group h="100%" px="md" justify="space-between">
-          <Title order={4}>APX</Title>
+          <Group gap="sm">
+            <Burger opened={mobileOpen} onClick={mobile.toggle} hiddenFrom="sm" size="sm" aria-label="Toggle menu" data-testid="nav-toggle-mobile" />
+            <Burger
+              opened={desktopOpen} onClick={() => setDesktopOpen((o) => !o)} visibleFrom="sm" size="sm"
+              aria-label={desktopOpen ? 'Hide menu' : 'Show menu'} data-testid="nav-toggle"
+            />
+            <Title order={4}>APX</Title>
+          </Group>
           <Group>
             {me.data && <span>{me.data.username}</span>}
             <Button variant="subtle" size="xs" onClick={onLogout}>Log out</Button>
