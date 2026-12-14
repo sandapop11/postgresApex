@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"apx/internal/meta"
+	"apx/internal/staticfile"
 	"apx/internal/yamlio"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,8 +32,12 @@ type Dir struct {
 	OnError         func(err error) // after a failed Reimport
 
 	mu   sync.Mutex
-	last [32]byte // digest of the last imported content
+	last snap // digests of the last imported content
 }
+
+// snap is the digest of the YAML files and of static/ separately, so a YAML
+// -only Update can record its own part without claiming static/ was imported.
+type snap struct{ yaml, static [32]byte }
 
 // FileChange is one file write (Data) or delete (Data nil). Path is relative
 // to the app dir and slash-separated.
@@ -41,13 +46,19 @@ type FileChange struct {
 	Data []byte
 }
 
-// Reimport imports the directory unless its content equals what was last
-// imported. A failure is reported to OnError and returned.
+// Reimport imports the directory (YAML and static/) unless its content equals
+// what was last imported. A failure is reported to OnError and returned.
 func (d *Dir) Reimport(ctx context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	sum, err := d.digest()
-	if err == nil && sum == d.last {
+	return d.reimport(ctx, true)
+}
+
+// reimport imports the disk state; with skip it does nothing when the digest
+// equals the last import. Callers hold d.mu.
+func (d *Dir) reimport(ctx context.Context, skip bool) error {
+	sum, files, err := d.snapshot()
+	if err == nil && skip && sum == d.last {
 		return nil
 	}
 	var l *yamlio.Loaded
@@ -55,7 +66,7 @@ func (d *Dir) Reimport(ctx context.Context) error {
 		l, err = yamlio.ReadFS(os.DirFS(d.Path))
 	}
 	if err == nil {
-		err = yamlio.ImportApp(ctx, d.Admin, d.Workspace, l.App)
+		err = yamlio.ImportAppFiles(ctx, d.Admin, d.Workspace, l.App, files)
 	}
 	if err != nil {
 		if d.OnError != nil {
@@ -98,32 +109,64 @@ func (d *Dir) Update(ctx context.Context, fn func(l *yamlio.Loaded) ([]FileChang
 		// with whatever is on disk.
 		return errors.Join(err, d.restore(ctx))
 	}
-	sum, err := d.digest()
+	sum, err := d.yamlDigest()
 	if err != nil {
 		return err
 	}
-	d.last = sum
+	if d.last == (snap{}) {
+		// Nothing imported yet: record the static digest too, otherwise
+		// the next Reimport would re-import our own write.
+		if full, _, err := d.snapshot(); err == nil {
+			sum = full.yaml
+			d.last = full
+		}
+	}
+	d.last.yaml = sum
 	if d.OnImport != nil {
 		d.OnImport(app.ID)
 	}
 	return nil
 }
 
-// restore imports what is on disk after a failed write, so the database
-// matches the files again. Callers hold d.mu.
+// restore imports what is on disk (YAML and static files) after a failed
+// write, so the database matches the files again. Callers hold d.mu.
 func (d *Dir) restore(ctx context.Context) error {
-	sum, err := d.digest()
-	var l *yamlio.Loaded
-	if err == nil {
-		l, err = yamlio.ReadFS(os.DirFS(d.Path))
-	}
-	if err == nil {
-		err = yamlio.ImportApp(ctx, d.Admin, d.Workspace, l.App)
-	}
+	return d.reimport(ctx, false)
+}
+
+// UpdateStatic applies changes to files below static/ (paths relative to
+// static/): the new file set is validated and imported together with the
+// current YAML app, and only then written to / deleted from disk. If the
+// import fails nothing is written.
+func (d *Dir) UpdateStatic(ctx context.Context, changes []FileChange) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	l, err := yamlio.ReadFS(os.DirFS(d.Path))
 	if err != nil {
-		if d.OnError != nil {
-			d.OnError(err)
+		return err
+	}
+	cur, err := staticfile.ReadDir(os.DirFS(d.Path), "static")
+	if err != nil {
+		return fmt.Errorf("static: %w", err)
+	}
+	files, err := mergeFiles(cur, changes)
+	if err != nil {
+		return err
+	}
+	targets := make([]string, len(changes))
+	for i, c := range changes {
+		if targets[i], err = d.resolve("static/" + c.Path); err != nil {
+			return err
 		}
+	}
+	if err := yamlio.ImportAppFiles(ctx, d.Admin, d.Workspace, l.App, files); err != nil {
+		return err
+	}
+	if err := applyChanges(changes, targets); err != nil {
+		return errors.Join(err, d.restore(ctx))
+	}
+	sum, _, err := d.snapshot()
+	if err != nil {
 		return err
 	}
 	d.last = sum
@@ -131,6 +174,133 @@ func (d *Dir) restore(ctx context.Context) error {
 		d.OnImport(l.App.ID)
 	}
 	return nil
+}
+
+// mergeFiles applies changes to cur. Writes are validated with
+// staticfile.New, deletes with CheckPath.
+func mergeFiles(cur []staticfile.File, changes []FileChange) ([]staticfile.File, error) {
+	m := make(map[string]staticfile.File, len(cur)+len(changes))
+	for _, f := range cur {
+		m[f.Path] = f
+	}
+	for _, c := range changes {
+		if c.Data == nil {
+			if err := staticfile.CheckPath(c.Path); err != nil {
+				return nil, err
+			}
+			delete(m, c.Path)
+			continue
+		}
+		f, err := staticfile.New(c.Path, c.Data)
+		if err != nil {
+			return nil, err
+		}
+		m[c.Path] = f
+	}
+	out := make([]staticfile.File, 0, len(m))
+	for _, f := range m {
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
+}
+
+// FilesDir is a workspace files directory imported into one workspace.
+type FilesDir struct {
+	Path, Workspace string
+	Admin           *pgxpool.Pool
+	OnImport        func()          // after a successful import
+	OnError         func(err error) // after a failed Reimport
+
+	mu   sync.Mutex
+	last [32]byte
+	have bool
+}
+
+func (f *FilesDir) read() ([32]byte, []staticfile.File, error) {
+	files, err := staticfile.ReadDir(os.DirFS(f.Path), ".")
+	if err != nil {
+		return [32]byte{}, nil, err
+	}
+	return filesDigest(files), files, nil
+}
+
+// Reimport imports the directory unless its content equals what was last
+// imported. A failure is reported to OnError and returned.
+func (f *FilesDir) Reimport(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reimport(ctx, true)
+}
+
+func (f *FilesDir) reimport(ctx context.Context, skip bool) error {
+	sum, files, err := f.read()
+	if err == nil && skip && f.have && sum == f.last {
+		return nil
+	}
+	if err == nil {
+		err = staticfile.ImportWorkspace(ctx, f.Admin, f.Workspace, files)
+	}
+	if err != nil {
+		if f.OnError != nil {
+			f.OnError(err)
+		}
+		return err
+	}
+	f.last, f.have = sum, true
+	if f.OnImport != nil {
+		f.OnImport()
+	}
+	return nil
+}
+
+// Update imports the directory content with changes applied and only then
+// writes the changes to disk; if the import fails nothing is written.
+func (f *FilesDir) Update(ctx context.Context, changes []FileChange) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cur, err := staticfile.ReadDir(os.DirFS(f.Path), ".")
+	if err != nil {
+		return err
+	}
+	files, err := mergeFiles(cur, changes)
+	if err != nil {
+		return err
+	}
+	d := Dir{Path: f.Path}
+	targets := make([]string, len(changes))
+	for i, c := range changes {
+		if targets[i], err = d.resolve(c.Path); err != nil {
+			return err
+		}
+	}
+	if err := staticfile.ImportWorkspace(ctx, f.Admin, f.Workspace, files); err != nil {
+		return err
+	}
+	if err := applyChanges(changes, targets); err != nil {
+		return errors.Join(err, f.reimport(ctx, false))
+	}
+	sum, _, err := f.read()
+	if err != nil {
+		return err
+	}
+	f.last, f.have = sum, true
+	if f.OnImport != nil {
+		f.OnImport()
+	}
+	return nil
+}
+
+func filesDigest(files []staticfile.File) [32]byte {
+	h := sha256.New()
+	for _, f := range files {
+		h.Write([]byte(f.Path))
+		h.Write([]byte{0})
+		h.Write(f.SHA256[:])
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum
 }
 
 // applyChanges writes all changes, then performs the deletes.
@@ -183,8 +353,22 @@ func (d *Dir) resolve(rel string) (string, error) {
 	return filepath.Join(d.Path, filepath.FromSlash(rel)), nil
 }
 
-// digest hashes app.yaml and pages/*.yaml (names and bytes, sorted by name).
-func (d *Dir) digest() ([32]byte, error) {
+// snapshot digests app.yaml, pages/*.yaml and static/** (names and bytes)
+// and returns the static files it read.
+func (d *Dir) snapshot() (snap, []staticfile.File, error) {
+	y, err := d.yamlDigest()
+	if err != nil {
+		return snap{}, nil, err
+	}
+	static, err := staticfile.ReadDir(os.DirFS(d.Path), "static")
+	if err != nil {
+		return snap{}, nil, fmt.Errorf("static: %w", err)
+	}
+	return snap{y, filesDigest(static)}, static, nil
+}
+
+// yamlDigest hashes app.yaml and pages/*.yaml (names and bytes, sorted).
+func (d *Dir) yamlDigest() ([32]byte, error) {
 	fsys := os.DirFS(d.Path)
 	files, err := fs.Glob(fsys, "pages/*.yaml")
 	if err != nil {

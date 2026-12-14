@@ -61,6 +61,9 @@ func (c *Cache) Invalidate(appID int) {
 	c.mu.Unlock()
 }
 
+// InvalidateAll drops every app from the cache.
+func (c *Cache) InvalidateAll() { c.invalidateAll() }
+
 func (c *Cache) invalidateAll() {
 	c.mu.Lock()
 	c.apps = map[int]*App{}

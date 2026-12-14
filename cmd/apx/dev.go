@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"apx/internal/config"
 	"apx/internal/httpapi"
 	"apx/internal/meta"
+	"apx/internal/staticfile"
 	"apx/internal/wstx"
 
 	"github.com/fsnotify/fsnotify"
@@ -31,12 +33,17 @@ const devDebounce = 300 * time.Millisecond
 // import the app's cache entry is dropped (the metadata triggers' NOTIFY
 // does the same, asynchronously) and SSE clients of /api/dev/events get
 // "reload"; a failed import is printed and sent as "error", with no reload.
-func dev(ctx context.Context, cfg config.Config, ws, dir string) error {
+func dev(ctx context.Context, cfg config.Config, ws, dir, filesDir string) error {
 	cfg.Dev = true
 	cfg.Listen = devListen(os.Getenv("APX_LISTEN"))
 	_ = os.Setenv("APX_DEV", "1")
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
+	}
+	if filesDir != "" {
+		if st, err := os.Stat(filesDir); err != nil || !st.IsDir() {
+			return fmt.Errorf("%s is not a directory", filesDir)
+		}
 	}
 	admin, err := pgxpool.New(ctx, need(cfg.AdminDSN, "APX_ADMIN_DSN"))
 	if err != nil {
@@ -72,6 +79,25 @@ func dev(ctx context.Context, cfg config.Config, ws, dir string) error {
 		if err := startWatch(ctx, dir, devDebounce, reimport); err != nil {
 			return nil, nil, fmt.Errorf("watch %s: %w", dir, err)
 		}
+		if filesDir != "" {
+			fd := &appdir.FilesDir{
+				Path: filesDir, Workspace: ws, Admin: admin,
+				OnImport: func() {
+					cache.InvalidateAll()
+					fmt.Printf("apx dev: imported workspace files into %s\n", ws)
+					events.Publish("reload", "")
+				},
+				OnError: func(err error) {
+					fmt.Fprintf(os.Stderr, "apx dev: workspace files import failed: %v\n", err)
+					events.Publish("error", err.Error())
+				},
+			}
+			filesReimport := func() { _ = fd.Reimport(ctx) }
+			filesReimport()
+			if err := startWatchTree(ctx, filesDir, devDebounce, filesReimport); err != nil {
+				return nil, nil, fmt.Errorf("watch %s: %w", filesDir, err)
+			}
+		}
 		return events, builder.New(d, gateway, wsPools), nil
 	})
 }
@@ -89,9 +115,18 @@ func devListen(explicit string) string {
 // startWatch runs watchDir in the background once its watches are in
 // place; an error setting them up is returned instead.
 func startWatch(ctx context.Context, dir string, debounce time.Duration, fn func()) error {
+	return startWith(ctx, func(ready chan<- struct{}) error { return watchDir(ctx, dir, debounce, ready, fn) })
+}
+
+// startWatchTree is startWatch for a workspace files directory (watchTree).
+func startWatchTree(ctx context.Context, dir string, debounce time.Duration, fn func()) error {
+	return startWith(ctx, func(ready chan<- struct{}) error { return watchTree(ctx, dir, debounce, ready, fn) })
+}
+
+func startWith(ctx context.Context, run func(ready chan<- struct{}) error) error {
 	ready := make(chan struct{})
 	done := make(chan error, 1)
-	go func() { done <- watchDir(ctx, dir, debounce, ready, fn) }()
+	go func() { done <- run(ready) }()
 	select {
 	case <-ready:
 	case err := <-done:
@@ -108,24 +143,50 @@ func startWatch(ctx context.Context, dir string, debounce time.Duration, fn func
 	return nil
 }
 
-// watchDir calls fn after YAML files in dir or dir/pages change, once per
-// burst of changes (debounce after the last one), until ctx ends. ready,
-// if not nil, is closed once the watches are in place. fn runs on the
-// watcher goroutine, so calls never overlap.
+// watchDir calls fn after YAML files in dir or dir/pages, or any static file
+// below dir/static (any depth), change, once per burst of changes (debounce
+// after the last one), until ctx ends. ready, if not nil, is closed once the
+// watches are in place. fn runs on the watcher goroutine, so calls never
+// overlap.
 func watchDir(ctx context.Context, dir string, debounce time.Duration, ready chan<- struct{}, fn func()) error {
+	return watchRoots(ctx, []string{dir, filepath.Join(dir, "pages")}, filepath.Join(dir, "static"), true, debounce, ready, fn)
+}
+
+// watchTree calls fn after any file below dir (any depth) changes.
+func watchTree(ctx context.Context, dir string, debounce time.Duration, ready chan<- struct{}, fn func()) error {
+	return watchRoots(ctx, nil, dir, false, debounce, ready, fn)
+}
+
+// watchRoots watches the YAML dirs (non-recursive, YAML files only) and the
+// tree root (recursive, every file except editor temp names). A missing tree
+// root is tolerated when optional and picked up once created.
+func watchRoots(ctx context.Context, yamlDirs []string, tree string, optional bool, debounce time.Duration, ready chan<- struct{}, fn func()) error {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return err
 	}
 	defer w.Close()
-	pages := filepath.Join(dir, "pages")
-	if err := w.Add(dir); err != nil {
-		return err
-	}
-	if st, err := os.Stat(pages); err == nil && st.IsDir() {
-		if err := w.Add(pages); err != nil {
+	for i, d := range yamlDirs {
+		if i > 0 { // pages/ may not exist yet
+			if st, err := os.Stat(d); err != nil || !st.IsDir() {
+				continue
+			}
+		}
+		if err := w.Add(d); err != nil {
 			return err
 		}
+	}
+	tree = filepath.Clean(tree)
+	pages := ""
+	if len(yamlDirs) > 1 {
+		pages = filepath.Clean(yamlDirs[1])
+	}
+	if st, err := os.Stat(tree); err == nil && st.IsDir() {
+		if err := addTree(w, tree); err != nil {
+			return err
+		}
+	} else if !optional {
+		return fmt.Errorf("%s is not a directory", tree)
 	}
 	if ready != nil {
 		close(ready)
@@ -149,20 +210,79 @@ func watchDir(ctx context.Context, dir string, debounce time.Duration, ready cha
 			if ev.Op == fsnotify.Chmod {
 				continue
 			}
-			isPages := filepath.Clean(ev.Name) == filepath.Clean(pages)
-			if isPages && ev.Has(fsnotify.Create) {
-				if err := w.Add(pages); err != nil {
-					slog.Warn("apx dev: cannot watch pages directory", "err", err)
+			name := filepath.Clean(ev.Name)
+			if pages != "" && name == pages {
+				if ev.Has(fsnotify.Create) {
+					if err := w.Add(pages); err != nil {
+						slog.Warn("apx dev: cannot watch pages directory", "err", err)
+					}
 				}
-			}
-			if !isPages && !isYAML(ev.Name) {
+				timer.Reset(debounce)
 				continue
 			}
-			timer.Reset(debounce)
+			if rel, ok := under(tree, name); ok {
+				if treeSkipped(rel) {
+					continue
+				}
+				if ev.Has(fsnotify.Create) {
+					if st, err := os.Stat(name); err == nil && st.IsDir() {
+						if err := addTree(w, name); err != nil {
+							slog.Warn("apx dev: cannot watch directory", "dir", name, "err", err)
+						}
+					}
+				}
+				timer.Reset(debounce)
+				continue
+			}
+			if len(yamlDirs) > 0 && isYAML(name) {
+				timer.Reset(debounce)
+			}
 		case <-timer.C:
 			fn()
 		}
 	}
+}
+
+// addTree watches root and every non-skipped directory below it.
+func addTree(w *fsnotify.Watcher, root string) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // removed while walking
+			}
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if p != root && staticfile.Skip(d.Name()) {
+			return filepath.SkipDir
+		}
+		return w.Add(p)
+	})
+}
+
+// under reports name relative to root when name is root or below it.
+func under(root, name string) (string, bool) {
+	rel, err := filepath.Rel(root, name)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
+}
+
+// treeSkipped reports whether any element of rel is a skipped (hidden or
+// editor temp) name.
+func treeSkipped(rel string) bool {
+	if rel == "." {
+		return false
+	}
+	for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+		if staticfile.Skip(seg) {
+			return true
+		}
+	}
+	return false
 }
 
 // isYAML reports whether name is an app or page file (not an editor's

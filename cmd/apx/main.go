@@ -7,7 +7,7 @@
 //	apx user add <workspace> <username> [group ...]   (password read from stdin)
 //	apx group grant <workspace> <group> <PERMISSION_KEY ...>
 //	apx serve
-//	apx dev <workspace> <dir>   (serve with APX_DEV=1, re-import dir on change)
+//	apx dev <workspace> <dir> [--workspace-files <dir>]   (serve with APX_DEV=1, re-import on change)
 package main
 
 import (
@@ -52,7 +52,8 @@ const usage = `usage:
   apx user add <workspace> <username> [group ...]   (password from stdin)
   apx group grant <workspace> <group> <PERMISSION_KEY ...>
   apx serve
-  apx dev <workspace> <dir>   (serve in dev mode, hot-reload the app in dir)`
+  apx dev <workspace> <dir> [--workspace-files <dir>]   (serve in dev mode, hot-reload the app in dir
+                                and, with the flag, the workspace static files)`
 
 func main() {
 	if err := run(context.Background(), config.Load(), os.Args[1:]); err != nil {
@@ -156,10 +157,15 @@ func run(ctx context.Context, cfg config.Config, args []string) error {
 		return serve(ctx, cfg, nil)
 
 	case "dev":
-		if len(args) != 3 {
+		filesDir := ""
+		switch {
+		case len(args) == 3:
+		case len(args) == 5 && args[3] == "--workspace-files" && args[4] != "":
+			filesDir = args[4]
+		default:
 			return errUsage
 		}
-		return dev(ctx, cfg, args[1], args[2])
+		return dev(ctx, cfg, args[1], args[2], filesDir)
 
 	case "group":
 		if len(args) < 5 || args[1] != "grant" {

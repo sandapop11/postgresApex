@@ -12,7 +12,9 @@ import (
 	"strings"
 )
 
-func skipName(n string) bool {
+// Skip reports whether a file or directory name is hidden or an editor temp
+// name (.x, ~x, x~) that static folders ignore.
+func Skip(n string) bool {
 	return strings.HasPrefix(n, ".") || strings.HasPrefix(n, "~") || strings.HasSuffix(n, "~")
 }
 
@@ -34,7 +36,7 @@ func ReadDir(fsys fs.FS, root string) ([]File, error) {
 		if p == root {
 			return nil
 		}
-		if skipName(d.Name()) {
+		if Skip(d.Name()) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -80,7 +82,7 @@ func WriteDir(dir string, files []File) error {
 		if err != nil {
 			return err
 		}
-		if p != dir && skipName(d.Name()) {
+		if p != dir && Skip(d.Name()) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}

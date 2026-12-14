@@ -143,3 +143,55 @@ func TestStartWatchFails(t *testing.T) {
 		t.Fatalf("startWatch: %v", err)
 	}
 }
+
+// A directory created under static/ after the watch started is watched too.
+func TestWatchStaticSubdir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "static"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var calls atomic.Int32
+	ready := make(chan struct{})
+	go func() { _ = watchDir(ctx, dir, 150*time.Millisecond, ready, func() { calls.Add(1) }) }()
+	<-ready
+	if err := os.MkdirAll(filepath.Join(dir, "static", "new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond) // let the watcher add the subdir
+	before := calls.Load()
+	if err := os.WriteFile(filepath.Join(dir, "static", "new", "x.css"), []byte("a{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "import after static write", func() bool { return calls.Load() > before })
+	time.Sleep(400 * time.Millisecond)
+	if n := calls.Load(); n != before+1 {
+		t.Fatalf("calls = %d, want %d", n, before+1)
+	}
+	// Skipped names do not trigger.
+	for _, n := range []string{".x.css.swp", "~$logo.png", "logo.png~", ".DS_Store"} {
+		if err := os.WriteFile(filepath.Join(dir, "static", "new", n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := calls.Load(); n != before+1 {
+		t.Fatalf("temp files triggered: calls = %d", n)
+	}
+}
+
+// Files in the watched workspace files directory trigger too.
+func TestWatchFilesDir(t *testing.T) {
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var calls atomic.Int32
+	ready := make(chan struct{})
+	go func() { _ = watchTree(ctx, dir, 100*time.Millisecond, ready, func() { calls.Add(1) }) }()
+	<-ready
+	if err := os.WriteFile(filepath.Join(dir, "a.css"), []byte("a{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "import after write", func() bool { return calls.Load() >= 1 })
+}

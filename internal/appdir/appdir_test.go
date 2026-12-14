@@ -248,3 +248,144 @@ func TestReimportGlobMetacharactersInPath(t *testing.T) {
 		t.Fatalf("db title = %q", got)
 	}
 }
+
+func countFiles(t *testing.T, tdb *testdb.DB, query string) int {
+	t.Helper()
+	var n int
+	if err := tdb.Admin.QueryRow(context.Background(), query).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+const appFilesQ = "select count(*) from apx.static_file where app_id = 100"
+
+func TestUpdateStaticWritesAfterImport(t *testing.T) {
+	d, tdb, _ := setup(t)
+	ctx := context.Background()
+	if err := d.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	png := []byte("\x89PNG")
+	if err := d.UpdateStatic(ctx, []appdir.FileChange{{Path: "img/a.png", Data: png}, {Path: "a.css", Data: []byte("a{}")}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(d.Path, "static", "img", "a.png"))
+	if err != nil || !bytes.Equal(got, png) {
+		t.Fatalf("file on disk: %q, %v", got, err)
+	}
+	if n := countFiles(t, tdb, appFilesQ); n != 2 {
+		t.Fatalf("db rows = %d, want 2", n)
+	}
+
+	// Reference a.css, then try to delete it: refused, disk and DB unchanged.
+	app, err := os.ReadFile(filepath.Join(d.Path, "app.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d.Path, "app.yaml"), append([]byte("css_files:\n  - \"#APP_FILES#a.css\"\n"), app...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UpdateStatic(ctx, []appdir.FileChange{{Path: "a.css"}}); err == nil {
+		t.Fatal("deleting a referenced file succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(d.Path, "static", "a.css")); err != nil {
+		t.Fatalf("file removed despite failed import: %v", err)
+	}
+	if n := countFiles(t, tdb, appFilesQ); n != 2 {
+		t.Fatalf("db rows = %d, want 2", n)
+	}
+	// Bad paths are rejected.
+	for _, p := range []string{"../x.css", "my file.css", "x.exe"} {
+		if err := d.UpdateStatic(ctx, []appdir.FileChange{{Path: p, Data: []byte("x")}}); err == nil {
+			t.Fatalf("path %q accepted", p)
+		}
+	}
+	if err := d.UpdateStatic(ctx, []appdir.FileChange{{Path: "../x.css"}}); err == nil {
+		t.Fatal("delete of bad path accepted")
+	}
+}
+
+func TestReimportSkipsUnchangedStatic(t *testing.T) {
+	d, tdb, n := setup(t)
+	ctx := context.Background()
+	if err := os.MkdirAll(filepath.Join(d.Path, "static"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	css := filepath.Join(d.Path, "static", "a.css")
+	if err := os.WriteFile(css, []byte("a{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := d.Reimport(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if *n != 1 {
+		t.Fatalf("OnImport called %d times, want 1", *n)
+	}
+	if c := countFiles(t, tdb, appFilesQ); c != 1 {
+		t.Fatalf("db rows = %d, want 1", c)
+	}
+	if err := os.WriteFile(css, []byte("a{color:red}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if *n != 2 {
+		t.Fatalf("changed static: OnImport called %d times, want 2", *n)
+	}
+}
+
+func TestFilesDirUpdate(t *testing.T) {
+	tdb := testdb.New(t)
+	ctx := context.Background()
+	if _, err := tdb.Admin.Exec(ctx, "insert into apx.workspace(name, schema_name) values ('demo', 'ws_demo')"); err != nil {
+		t.Fatal(err)
+	}
+	var calls int32
+	f := &appdir.FilesDir{Path: t.TempDir(), Workspace: "demo", Admin: tdb.Admin,
+		OnImport: func() { atomic.AddInt32(&calls, 1) }}
+	q := "select count(*) from apx.static_file where app_id is null"
+	if err := f.Update(ctx, []appdir.FileChange{{Path: "lib/x.js", Data: []byte("1")}, {Path: "y.css", Data: []byte("b{}")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.Path, "lib", "x.js")); err != nil {
+		t.Fatal(err)
+	}
+	if n := countFiles(t, tdb, q); n != 2 {
+		t.Fatalf("rows = %d, want 2", n)
+	}
+	if err := f.Update(ctx, []appdir.FileChange{{Path: "lib/x.js"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.Path, "lib", "x.js")); !os.IsNotExist(err) {
+		t.Fatalf("x.js still on disk: %v", err)
+	}
+	if n := countFiles(t, tdb, q); n != 1 {
+		t.Fatalf("rows = %d, want 1", n)
+	}
+	before := atomic.LoadInt32(&calls)
+	if err := f.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if atomic.LoadInt32(&calls) != before {
+		t.Fatal("Reimport of unchanged dir imported")
+	}
+	if err := os.WriteFile(filepath.Join(f.Path, "z.txt"), []byte("z"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := countFiles(t, tdb, q); n != 2 {
+		t.Fatalf("rows = %d, want 2", n)
+	}
+	if err := f.Update(ctx, []appdir.FileChange{{Path: "bad name.css", Data: []byte("x")}}); err == nil {
+		t.Fatal("bad name accepted")
+	}
+}
