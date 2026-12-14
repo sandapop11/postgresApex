@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -187,12 +189,12 @@ func (s *Server) Bases(ctx context.Context, workspace string, appID int) (Bases,
 
 // ServeApp serves GET /static/w/{ws}/app/{app}/{ver}/{path...}.
 func (s *Server) ServeApp(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("app"))
-	if err != nil || id <= 0 {
+	n, err := strconv.ParseInt(r.PathValue("app"), 10, 32)
+	if err != nil || n <= 0 {
 		http.NotFound(w, r)
 		return
 	}
-	s.serve(w, r, id)
+	s.serve(w, r, int(n))
 }
 
 // ServeWorkspace serves GET /static/w/{ws}/files/{ver}/{path...}.
@@ -207,20 +209,27 @@ func contentType(mime string) string {
 	return mime
 }
 
+var workspaceNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
+
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	slog.Error("static file", "path", r.URL.Path, "err", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, appID int) {
 	p := r.PathValue("path")
-	if CheckPath(p) != nil {
+	ws := r.PathValue("ws")
+	if CheckPath(p) != nil || !workspaceNameRE.MatchString(ws) {
 		http.NotFound(w, r)
 		return
 	}
-	ws := r.PathValue("ws")
 	sc, err := s.scope(r.Context(), ws, appID)
 	if err != nil {
-		if !errors.Is(err, ErrNotFound) {
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
+		if errors.Is(err, ErrNotFound) {
+			http.NotFound(w, r)
+		} else {
+			s.fail(w, r, err)
 		}
-		http.NotFound(w, r)
 		return
 	}
 	m, ok := sc.metas[p]
@@ -228,29 +237,96 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, appID int) {
 		http.NotFound(w, r)
 		return
 	}
+	versioned := r.PathValue("ver") == "v"+sc.ver
+	if m.Size > maxCachedFile {
+		s.stream(w, r, sc.wsID, appID, m, versioned)
+		return
+	}
 	data, sum, err := s.content(r.Context(), sc.wsID, appID, m)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.NotFound(w, r)
-			return
+		} else {
+			s.fail(w, r, err)
 		}
-		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	// Immutable only when the bytes are the ones the URL version was computed from.
+	setHeaders(w, m.Mime, sum, versioned && sum == m.SHA256)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
+
+func setHeaders(w http.ResponseWriter, mime string, sum [32]byte, immutable bool) {
 	h := w.Header()
-	h.Set("Content-Type", contentType(m.Mime))
+	h.Set("Content-Type", contentType(mime))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
-	if r.PathValue("ver") == "v"+sc.ver {
+	if immutable {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache")
 	}
-	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
-// content returns a file's bytes (from the LRU or the database) and their
-// SHA-256. Only bytes matching the cached metadata are cached.
+func etagMatches(header, etag string) bool {
+	for _, t := range strings.Split(header, ",") {
+		t = strings.TrimPrefix(strings.TrimSpace(t), "W/")
+		if t == "*" || t == etag {
+			return true
+		}
+	}
+	return false
+}
+
+// stream serves a large file from the database in chunks, never holding it
+// whole in memory. One REPEATABLE READ transaction keeps the chunks consistent.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, wsID int64, appID int, m Meta, versioned bool) {
+	ctx := r.Context()
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	var h []byte
+	var size int64
+	err = tx.QueryRow(ctx, `select sha256, size from apx.static_file
+		where workspace_id = $1 and coalesce(app_id, 0) = $2 and path = $3`, wsID, appID, m.Path).Scan(&h, &size)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sum := to32(h)
+	setHeaders(w, m.Mime, sum, versioned && sum == m.SHA256)
+	if etagMatches(r.Header.Get("If-None-Match"), w.Header().Get("ETag")) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
+	for off := int64(0); off < size; off += maxCachedFile {
+		var chunk []byte
+		if err := tx.QueryRow(ctx, `select substring(content from $4::int for $5::int) from apx.static_file
+			where workspace_id = $1 and coalesce(app_id, 0) = $2 and path = $3`,
+			wsID, appID, m.Path, off+1, maxCachedFile).Scan(&chunk); err != nil {
+			slog.Error("static file stream", "path", r.URL.Path, "err", err)
+			return // headers are sent; the short body tells the client
+		}
+		if _, err := w.Write(chunk); err != nil {
+			return
+		}
+	}
+}
+
+// content returns a small file's bytes (from the LRU or the database) and
+// their SHA-256. Only bytes matching the cached metadata are cached.
 func (s *Server) content(ctx context.Context, wsID int64, appID int, m Meta) ([]byte, [32]byte, error) {
 	key := contentKey{wsID, appID, m.Path, m.SHA256}
 	s.mu.Lock()

@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -31,12 +32,14 @@ func (e *env) staticApp(css string) string {
 	if err := os.CopyFS(dir, os.DirFS("../runtime/testdata/app")); err != nil {
 		e.t.Fatal(err)
 	}
-	os.MkdirAll(filepath.Join(dir, "static", "css"), 0o755)
-	os.WriteFile(filepath.Join(dir, "static", "css", "app.css"), []byte(css), 0o644)
+	writeStatic(e.t, dir, "css/app.css", []byte(css))
 	if _, err := yamlio.ImportDir(context.Background(), e.tdb.Admin, ws.Name, dir); err != nil {
 		e.t.Fatal(err)
 	}
-	f, _ := staticfile.New("logo.svg", []byte("<svg/>"))
+	f, err := staticfile.New("logo.svg", []byte("<svg/>"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
 	if err := staticfile.ImportWorkspace(context.Background(), e.tdb.Admin, ws.Name, []staticfile.File{f}); err != nil {
 		e.t.Fatal(err)
 	}
@@ -118,13 +121,11 @@ func TestStaticIfNoneMatch(t *testing.T) {
 
 func TestStaticCrossWorkspace404(t *testing.T) {
 	e := newEnv(t)
-	ws := e.staticApp(cssBody)
+	e.staticApp(cssBody)
 	other, err := workspace.Create(context.Background(), e.tdb.Admin, testdb.WorkspaceName(), testdb.WorkspaceSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := e.static.Bases(context.Background(), ws, 100)
-	_ = b
 	if res := e.get("/static/w/" + other.Name + "/app/100/v0000000000/css/app.css"); res.StatusCode != 404 {
 		t.Errorf("app cross-ws: %d", res.StatusCode)
 	}
@@ -140,6 +141,16 @@ func TestStaticMissingAnd404Path(t *testing.T) {
 	e := newEnv(t)
 	ws := e.staticApp(cssBody)
 	base := e.appBase(ws)
+	for _, u := range []string{
+		"/static/w/" + ws + "/app/3000000000/v0/css/app.css",
+		"/static/w/%00x/files/v0/logo.svg",
+		"/static/w/%ff/files/v0/logo.svg",
+		"/static/w/%ff/app/100/v0/css/app.css",
+	} {
+		if res := e.get(u); res.StatusCode != 404 {
+			t.Errorf("%q: %d", u, res.StatusCode)
+		}
+	}
 	for _, p := range []string{"nope.css", "css/../app.css", "../x.css", "css/", "a%2f..%2fb.css", "bad name.css"} {
 		if res := e.get(base + p); res.StatusCode != 404 {
 			t.Errorf("%q: %d", p, res.StatusCode)
@@ -155,9 +166,10 @@ func TestStaticInvalidatedOnImport(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	dir := t.TempDir()
-	os.CopyFS(dir, os.DirFS("../runtime/testdata/app"))
-	os.MkdirAll(filepath.Join(dir, "static", "css"), 0o755)
-	os.WriteFile(filepath.Join(dir, "static", "css", "app.css"), []byte("body{color:blue}"), 0o644)
+	if err := os.CopyFS(dir, os.DirFS("../runtime/testdata/app")); err != nil {
+		t.Fatal(err)
+	}
+	writeStatic(t, dir, "css/app.css", []byte("body{color:blue}"))
 	if _, err := yamlio.ImportDir(context.Background(), e.tdb.Admin, ws, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -177,5 +189,56 @@ func TestStaticInvalidatedOnImport(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	if string(body) != "body{color:blue}" {
 		t.Fatalf("body %q", body)
+	}
+}
+
+func writeStatic(t *testing.T, dir, rel string, data []byte) {
+	t.Helper()
+	full := filepath.Join(dir, "static", filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStaticLargeFileStreamed(t *testing.T) {
+	e := newEnv(t)
+	ws := e.staticApp(cssBody)
+	big := make([]byte, 2*1024*1024+123)
+	for i := range big {
+		big[i] = byte(i * 7)
+	}
+	f, err := staticfile.New("big.js", big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	small, _ := staticfile.New("logo.svg", []byte("<svg/>"))
+	if err := staticfile.ImportWorkspace(context.Background(), e.tdb.Admin, ws, []staticfile.File{small, f}); err != nil {
+		t.Fatal(err)
+	}
+	var base string
+	for i := 0; i < 100; i++ { // wait for the notification to refresh the cache
+		b, _ := e.static.Bases(context.Background(), ws, 100)
+		base = b.Workspace
+		if res := e.get(base + "big.js"); res.StatusCode == 200 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	res := e.get(base + "big.js")
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || !bytes.Equal(body, big) {
+		t.Fatalf("status %d, %d bytes", res.StatusCode, len(body))
+	}
+	if res.ContentLength != int64(len(big)) {
+		t.Errorf("Content-Length %d", res.ContentLength)
+	}
+	if res.Header.Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		t.Errorf("Cache-Control %q", res.Header.Get("Cache-Control"))
+	}
+	if res := e.get(base+"big.js", "If-None-Match", res.Header.Get("ETag")); res.StatusCode != 304 {
+		t.Errorf("If-None-Match: %d", res.StatusCode)
 	}
 }
