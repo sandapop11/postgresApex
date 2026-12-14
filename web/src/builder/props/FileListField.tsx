@@ -25,7 +25,7 @@ function Picker({ have, onAdd, onClose }: { have: string[]; onAdd(entry: string)
         </Group>
         <Group align="flex-end" gap="xs">
           <TextInput label="URL" aria-label="URL" placeholder="https://…" value={url} onChange={(e) => setUrl(e.currentTarget.value)} />
-          <Button size="compact-sm" disabled={!/^https:\/\/\S+$/.test(url.trim())} onClick={() => { onAdd(url.trim()); setUrl('') }}>Add URL</Button>
+          <Button size="compact-sm" disabled={!/^https:\/\/\S+$/.test(url.trim()) || have.includes(url.trim())} onClick={() => { onAdd(url.trim()); setUrl('') }}>Add URL</Button>
         </Group>
         <Button size="compact-xs" variant="subtle" onClick={onClose}>Close</Button>
       </Stack>
@@ -45,7 +45,8 @@ export function FileListField({ label, value, onChange }: { label?: string; valu
     <Stack gap={4} role="group" aria-label={label}>
       {label && <Text size="sm" fw={500}>{label}</Text>}
       {value.map((entry, i) => (
-        <Group key={entry} gap={4} wrap="nowrap">
+        // Index in the key: a list loaded from YAML may hold the same entry twice.
+        <Group key={`${i}:${entry}`} gap={4} wrap="nowrap">
           <Text size="xs" style={{ flex: 1, wordBreak: 'break-all' }}>{entry}</Text>
           <ActionIcon size="sm" variant="default" aria-label={`Move ${entry} up`} disabled={i === 0} onClick={() => move(i, i - 1)}>↑</ActionIcon>
           <ActionIcon size="sm" variant="default" aria-label={`Move ${entry} down`} disabled={i === value.length - 1} onClick={() => move(i, i + 1)}>↓</ActionIcon>
@@ -53,7 +54,7 @@ export function FileListField({ label, value, onChange }: { label?: string; valu
         </Group>
       ))}
       {adding
-        ? <Picker have={value} onAdd={(e) => onChange([...value, e])} onClose={() => setAdding(false)} />
+        ? <Picker have={value} onAdd={(e) => { if (!value.includes(e)) onChange([...value, e]) }} onClose={() => setAdding(false)} />
         : <Button size="compact-xs" variant="light" style={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}>Add file</Button>}
     </Stack>
   )
