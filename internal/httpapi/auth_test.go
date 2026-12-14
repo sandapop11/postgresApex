@@ -16,14 +16,16 @@ import (
 	"apx/internal/httpapi"
 	"apx/internal/meta"
 	"apx/internal/runtime"
+	"apx/internal/staticfile"
 	"apx/internal/workspace"
 )
 
 type env struct {
-	t    *testing.T
-	tdb  *testdb.DB
-	srv  *httptest.Server
-	auth *auth.Service
+	t      *testing.T
+	tdb    *testdb.DB
+	srv    *httptest.Server
+	auth   *auth.Service
+	static *staticfile.Server
 }
 
 func newEnv(t *testing.T) *env {
@@ -37,7 +39,12 @@ func newEnvWith(t *testing.T, hub *httpapi.DevEvents) *env {
 	tdb := testdb.New(t)
 	cache := meta.NewCache(tdb.Gateway)
 	svc := auth.NewService(tdb.Gateway, tdb.WS)
+	static := staticfile.NewServer(tdb.Gateway)
+	lctx, lcancel := context.WithCancel(context.Background())
+	t.Cleanup(lcancel)
+	go static.Listen(lctx)
 	h := httpapi.New(httpapi.Deps{
+		Static:    static,
 		Auth:      svc,
 		Cache:     cache,
 		Engine:    runtime.NewEngine(tdb.Gateway, tdb.WS, cache, true),
@@ -47,7 +54,7 @@ func newEnvWith(t *testing.T, hub *httpapi.DevEvents) *env {
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &env{t: t, tdb: tdb, srv: srv, auth: svc}
+	return &env{t: t, tdb: tdb, srv: srv, auth: svc, static: static}
 }
 
 func (e *env) exec(sql string, args ...any) {

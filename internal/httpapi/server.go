@@ -13,6 +13,7 @@ import (
 	"apx/internal/files"
 	"apx/internal/meta"
 	"apx/internal/runtime"
+	"apx/internal/staticfile"
 	"apx/internal/yamlio"
 )
 
@@ -26,6 +27,8 @@ type Deps struct {
 	Files  *files.Store
 	Web    fs.FS // embedded SPA (web/dist); nil serves API only
 	Dev    bool
+	// Static serves developer static files publicly (no session); nil disables.
+	Static *staticfile.Server
 	// DevEvents, with Dev, serves GET /api/dev/events (hot reload, `apx dev`).
 	DevEvents *DevEvents
 	// Builder, with Dev, mounts the builder API (`apx dev` only).
@@ -63,6 +66,10 @@ func (s *server) routes() {
 	// no custom header possible, so they stay exempt from the CSRF header.
 	s.mux.HandleFunc("GET /api/w/{ws}/files/{id}", s.withSession(s.handleFileDownload))
 	s.mux.HandleFunc("GET /api/w/{ws}/app/{app}/print/{name}", s.withSession(s.handlePrint))
+	if s.Static != nil {
+		s.mux.HandleFunc("GET /static/w/{ws}/app/{app}/{ver}/{path...}", s.Static.ServeApp)
+		s.mux.HandleFunc("GET /static/w/{ws}/files/{ver}/{path...}", s.Static.ServeWorkspace)
+	}
 	if s.Dev && s.Builder != nil {
 		s.Builder.Mount(s.mux, s.builderGuard)
 	}

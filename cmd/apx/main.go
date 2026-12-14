@@ -300,6 +300,16 @@ func serve(ctx context.Context, cfg config.Config, devSetup devSetupFunc) error 
 		}
 	}()
 
+	static := staticfile.NewServer(pool)
+	go func() {
+		for ctx.Err() == nil {
+			if err := static.Listen(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("static file listener stopped; retrying", "err", err)
+				time.Sleep(2 * time.Second)
+			}
+		}
+	}()
+
 	var events *httpapi.DevEvents
 	var bld *builder.API
 	if devSetup != nil {
@@ -312,6 +322,7 @@ func serve(ctx context.Context, cfg config.Config, devSetup devSetupFunc) error 
 		Cache:     cache,
 		Engine:    runtime.NewEngine(pool, ws, cache, cfg.Dev),
 		Files:     files.NewStore(pool, cfg.FilesDir),
+		Static:    static,
 		Web:       webFS(),
 		Dev:       cfg.Dev,
 		DevEvents: events,
