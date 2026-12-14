@@ -454,3 +454,42 @@ func TestUpdateAfterFailedReimportStillImportsStatic(t *testing.T) {
 func setTitle2(l *yamlio.Loaded) ([]appdir.FileChange, *meta.App, error) {
 	return setTitle(l, "Changed")
 }
+
+// An upload whose path differs from an existing file's only in case is
+// refused (on a case-insensitive disk it would overwrite that file while
+// the database kept two rows); replacing the exact path still works.
+func TestUpdateRejectsCaseOnlyClash(t *testing.T) {
+	d, tdb, _ := setup(t)
+	ctx := context.Background()
+	if err := d.UpdateStatic(ctx, []appdir.FileChange{{Path: "img/logo.png", Data: []byte("one")}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"img/Logo.png", "IMG/logo.png"} {
+		if err := d.UpdateStatic(ctx, []appdir.FileChange{{Path: p, Data: []byte("two")}}); err == nil {
+			t.Errorf("app: %q accepted next to img/logo.png", p)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(d.Path, "static", "img", "logo.png")); err != nil || string(b) != "one" {
+		t.Fatalf("logo.png on disk: %q %v", b, err)
+	}
+	if n := countFiles(t, tdb, appFilesQ); n != 1 {
+		t.Fatalf("app rows = %d, want 1", n)
+	}
+	if err := d.UpdateStatic(ctx, []appdir.FileChange{{Path: "img/logo.png", Data: []byte("three")}}); err != nil {
+		t.Fatalf("exact replace: %v", err)
+	}
+
+	f := &appdir.FilesDir{Path: t.TempDir(), Workspace: "demo", Admin: d.Admin}
+	if err := f.Update(ctx, []appdir.FileChange{{Path: "brand/a.css", Data: []byte("a{}")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Update(ctx, []appdir.FileChange{{Path: "brand/A.css", Data: []byte("b{}")}}); err == nil {
+		t.Error("workspace: brand/A.css accepted next to brand/a.css")
+	}
+	if n := countFiles(t, tdb, "select count(*) from apx.static_file where app_id is null"); n != 1 {
+		t.Fatalf("workspace rows = %d, want 1", n)
+	}
+	if b, err := os.ReadFile(filepath.Join(f.Path, "brand", "a.css")); err != nil || string(b) != "a{}" {
+		t.Fatalf("a.css on disk: %q %v", b, err)
+	}
+}

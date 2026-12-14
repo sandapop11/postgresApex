@@ -172,8 +172,10 @@ func (d *Dir) UpdateStatic(ctx context.Context, changes []FileChange) error {
 // staticfile.New, deletes with CheckPath.
 func mergeFiles(cur []staticfile.File, changes []FileChange) ([]staticfile.File, error) {
 	m := make(map[string]staticfile.File, len(cur)+len(changes))
+	existing := make(map[string]string, len(cur)) // lower-case path -> path
 	for _, f := range cur {
 		m[f.Path] = f
+		existing[strings.ToLower(f.Path)] = f.Path
 	}
 	seen := make(map[string]string, len(changes))
 	for _, c := range changes {
@@ -191,6 +193,10 @@ func mergeFiles(cur []staticfile.File, changes []FileChange) ([]staticfile.File,
 			}
 			delete(m, c.Path)
 			continue
+		}
+		if prev, ok := existing[key]; ok && prev != c.Path {
+			// On a case-insensitive disk the write would replace prev.
+			return nil, fmt.Errorf("file %q differs only in case from existing file %q", c.Path, prev)
 		}
 		f, err := staticfile.New(c.Path, c.Data)
 		if err != nil {
