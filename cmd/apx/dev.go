@@ -32,9 +32,11 @@ const devDebounce = 300 * time.Millisecond
 // dir into workspace ws whenever its YAML or anything below dir/static
 // changes; with a non-empty filesDir (--workspace-files) the workspace static
 // files in that directory are watched and imported too. After a successful
-// import the app's cache entry is dropped (the metadata triggers' NOTIFY
-// does the same, asynchronously) and SSE clients of /api/dev/events get
-// "reload"; a failed import is printed and sent as "error", with no reload.
+// import the app's metadata cache entry and the workspace's static file cache
+// are dropped (the triggers' NOTIFYs do the same, asynchronously) and SSE
+// clients of /api/dev/events get "reload"; a failed import is printed and
+// sent as "error", with no reload. A workspace files import also retries the
+// app import, which may have failed on a workspace file that was missing.
 func dev(ctx context.Context, cfg config.Config, ws, dir, filesDir string) error {
 	cfg.Dev = true
 	cfg.Listen = devListen(os.Getenv("APX_LISTEN"))
@@ -62,38 +64,15 @@ func dev(ctx context.Context, cfg config.Config, ws, dir, filesDir string) error
 	if err := builder.Bootstrap(ctx, admin, cfg.WorkspaceSecret); err != nil {
 		return err
 	}
-	return serve(ctx, cfg, func(cache *meta.Cache, gateway *pgxpool.Pool, wsPools *wstx.Pools) (*httpapi.DevEvents, *builder.API, error) {
+	return serve(ctx, cfg, func(cache *meta.Cache, static *staticfile.Server, gateway *pgxpool.Pool, wsPools *wstx.Pools) (*httpapi.DevEvents, *builder.API, error) {
 		events := httpapi.NewDevEvents()
-		d := &appdir.Dir{
-			Path: dir, Workspace: ws, Admin: admin,
-			OnImport: func(id int) {
-				cache.Invalidate(id)
-				fmt.Printf("apx dev: imported app %d into %s\n", id, ws)
-				events.Publish("reload", strconv.Itoa(id))
-			},
-			OnError: func(err error) {
-				fmt.Fprintf(os.Stderr, "apx dev: import failed: %v\n", err)
-				events.Publish("error", err.Error())
-			},
-		}
+		d, fd := devDirs(ctx, ws, dir, filesDir, admin, cache, static, events)
 		reimport := func() { _ = d.Reimport(ctx) }
 		reimport()
 		if err := startWatch(ctx, dir, devDebounce, reimport); err != nil {
 			return nil, nil, fmt.Errorf("watch %s: %w", dir, err)
 		}
-		var fd *appdir.FilesDir
-		if filesDir != "" {
-			fd = &appdir.FilesDir{
-				Path: filesDir, Workspace: ws, Admin: admin,
-				OnImport: func() {
-					fmt.Printf("apx dev: imported workspace files into %s\n", ws)
-					events.Publish("reload", "")
-				},
-				OnError: func(err error) {
-					fmt.Fprintf(os.Stderr, "apx dev: workspace files import failed: %v\n", err)
-					events.Publish("error", err.Error())
-				},
-			}
+		if fd != nil {
 			filesReimport := func() { _ = fd.Reimport(ctx) }
 			filesReimport()
 			if err := startWatchTree(ctx, filesDir, devDebounce, filesReimport); err != nil {
@@ -102,6 +81,52 @@ func dev(ctx context.Context, cfg config.Config, ws, dir, filesDir string) error
 		}
 		return events, builder.New(d, fd, gateway, wsPools), nil
 	})
+}
+
+// appInvalidator drops an app from the metadata cache (*meta.Cache).
+type appInvalidator interface{ Invalidate(appID int) }
+
+// staticInvalidator drops a workspace from the static file cache (*staticfile.Server).
+type staticInvalidator interface{ InvalidateWorkspace(name string) }
+
+// devPublisher sends a dev event to browsers (*httpapi.DevEvents).
+type devPublisher interface{ Publish(event, data string) }
+
+// devDirs builds the app dir and, with a non-empty filesDir, the workspace
+// files dir of `apx dev`, with their import hooks.
+func devDirs(ctx context.Context, ws, dir, filesDir string, admin *pgxpool.Pool, cache appInvalidator, static staticInvalidator, events devPublisher) (*appdir.Dir, *appdir.FilesDir) {
+	d := &appdir.Dir{
+		Path: dir, Workspace: ws, Admin: admin,
+		OnImport: func(id int) {
+			cache.Invalidate(id)
+			static.InvalidateWorkspace(ws) // before reload: the NOTIFY may not have arrived yet
+			fmt.Printf("apx dev: imported app %d into %s\n", id, ws)
+			events.Publish("reload", strconv.Itoa(id))
+		},
+		OnError: func(err error) {
+			fmt.Fprintf(os.Stderr, "apx dev: import failed: %v\n", err)
+			events.Publish("error", err.Error())
+		},
+	}
+	if filesDir == "" {
+		return d, nil
+	}
+	fd := &appdir.FilesDir{
+		Path: filesDir, Workspace: ws, Admin: admin,
+		OnImport: func() {
+			static.InvalidateWorkspace(ws)
+			fmt.Printf("apx dev: imported workspace files into %s\n", ws)
+			events.Publish("reload", "")
+			// An app import that failed on a then-missing workspace file
+			// recovers now (a no-op when the app dir is unchanged).
+			_ = d.Reimport(ctx)
+		},
+		OnError: func(err error) {
+			fmt.Fprintf(os.Stderr, "apx dev: workspace files import failed: %v\n", err)
+			events.Publish("error", err.Error())
+		},
+	}
+	return d, fd
 }
 
 // devListen is the address `apx dev` listens on: APX_LISTEN when set,

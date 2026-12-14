@@ -285,9 +285,9 @@ func ensureGroup(ctx context.Context, tx pgx.Tx, ws, group string) (int64, error
 }
 
 // devSetupFunc is called by serve in dev mode with the metadata cache, the
-// gateway pool and the workspace pools. It returns the dev event hub and the
+// static file server, the gateway pool and the workspace pools. It returns the dev event hub and the
 // builder API to serve; its error stops serve.
-type devSetupFunc func(cache *meta.Cache, gateway *pgxpool.Pool, ws *wstx.Pools) (*httpapi.DevEvents, *builder.API, error)
+type devSetupFunc func(cache *meta.Cache, static *staticfile.Server, gateway *pgxpool.Pool, ws *wstx.Pools) (*httpapi.DevEvents, *builder.API, error)
 
 // serve runs the HTTP server. devSetup, if not nil (apx dev), adds the dev
 // event stream and the builder API; nil is production behaviour.
@@ -332,7 +332,7 @@ func serve(ctx context.Context, cfg config.Config, devSetup devSetupFunc) error 
 	var events *httpapi.DevEvents
 	var bld *builder.API
 	if devSetup != nil {
-		if events, bld, err = devSetup(cache, pool, ws); err != nil {
+		if events, bld, err = devSetup(cache, static, pool, ws); err != nil {
 			return err
 		}
 	}

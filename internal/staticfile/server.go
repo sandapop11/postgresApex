@@ -90,6 +90,27 @@ func (s *Server) Invalidate(wsID int64) {
 	}
 }
 
+// InvalidateWorkspace drops all cached state of the workspace named name,
+// synchronously (apx dev calls it before telling browsers to reload, as the
+// change notification arrives asynchronously).
+func (s *Server) InvalidateWorkspace(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gen++
+	ids := map[int64]bool{}
+	for k, sc := range s.scopes {
+		if k.ws == name {
+			ids[sc.wsID] = true
+			delete(s.scopes, k)
+		}
+	}
+	for k, el := range s.items {
+		if ids[k.wsID] {
+			s.removeLocked(el)
+		}
+	}
+}
+
 func (s *Server) invalidateAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
