@@ -34,9 +34,10 @@ export function startPage(page: ClientPage, actions: PageActions, bind: typeof b
     }
     if (cancelled) return
     const js = page.js ?? ''
+    const sig = JSON.stringify([js, page.js_files ?? []])
     const prev = declared.get(key)
-    if (prev !== undefined && prev !== js) { reload(); return }
-    declared.set(key, js)
+    if (prev !== undefined && prev !== sig) { reload(); return }
+    declared.set(key, sig)
     if (js) runGlobalScript(js, key)
     if (page.js_onload) {
       try {

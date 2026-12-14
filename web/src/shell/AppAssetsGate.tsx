@@ -24,17 +24,18 @@ export function AppAssetsGate({ ws, app, children }: { ws: string; app: string; 
     if (q.isError) { reportAssetError('app assets', q.error); done(); return }
     const data: AppAssets | undefined = q.data
     if (!data) return
+    if (data.files) setFileBases(data.files)
     const sig = assetSignature(data)
     if (loaded) {
       if (loaded.sig !== sig) reloadDocument(); else void loaded.done.then(done)
       return () => { alive = false }
     }
-    if (data.files) setFileBases(data.files)
     const p = loadAppAssets(data).catch((err) => reportAssetError('app assets', err))
     loaded = { key, sig, done: p }
     void p.then(done)
     return () => { alive = false }
   }, [key, q.data, q.isError, q.error])
 
-  return ready ? <>{children}</> : <Loader size="sm" m="md" />
+  const switching = loaded !== undefined && loaded.key !== key
+  return ready && !switching ? <>{children}</> : <Loader size="sm" m="md" />
 }

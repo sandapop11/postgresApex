@@ -89,9 +89,9 @@ export function runGlobalScript(code: string, key: string): boolean {
 /** Load app-level assets in order: css_files, css, js_files (sequential), js. Never throws. */
 export async function loadAppAssets(a: AppAssets): Promise<void> {
   setFileBases(a.files)
-  for (const h of a.css_files) addStylesheet(h, 'app')
+  for (const h of a.css_files ?? []) addStylesheet(h, 'app')
   if (a.css) addStyle(a.css, 'app')
-  for (const s of a.js_files) {
+  for (const s of a.js_files ?? []) {
     try { await loadScript(s) } catch (err) { reportAssetError(s, err) }
   }
   if (a.js) runGlobalScript(a.js, 'app')

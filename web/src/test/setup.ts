@@ -1,7 +1,11 @@
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach } from 'vitest'
+import { setReload } from '../render/pageScripts'
+import { resetAppAssetsGate } from '../shell/AppAssetsGate'
 import { cleanup } from '@testing-library/react'
 
 afterEach(cleanup)
+// Module state must not leak between tests, and jsdom's location.reload must never be hit.
+beforeEach(() => { setReload(() => {}); resetAppAssetsGate() })
 
 // Mantine needs these in jsdom.
 window.matchMedia ??= ((query: string) => ({

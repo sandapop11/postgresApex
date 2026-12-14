@@ -22,6 +22,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url: string) => {
     if (url.endsWith('/me')) return json({ username: 'sam', workspace: 'demo', permissions: [] })
     if (url.endsWith('/nav')) return json([])
+    if (url.endsWith('/assets')) return json({ css_files: [], js_files: [], css: '', js: '', files: { app: '', workspace: '' } })
     if (url.includes('/page/4')) return json(modal)
     return json(base)
   })

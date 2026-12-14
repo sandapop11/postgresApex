@@ -90,7 +90,7 @@ it('browser Back to another route is undone until the user confirms', async () =
 afterEach(() => { vi.unstubAllGlobals() })
 
 it('logout asks before discarding unsaved changes', async () => {
-  const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/nav') ? [] : { username: 'sam' }),
+  const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/nav') ? [] : url.endsWith('/assets') ? { css_files: [], js_files: [], css: '', js: '', files: { app: '', workspace: '' } } : { username: 'sam' }),
     { status: 200, headers: { 'Content-Type': 'application/json' } }))
   vi.stubGlobal('fetch', fetchMock)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })

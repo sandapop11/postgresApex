@@ -59,3 +59,20 @@ describe('pageScripts', () => {
     expect((window as any).__v).toBe(2)
   })
 })
+
+describe('pageScripts js_files change', () => {
+  it('changed js_files version reloads; same values do not', async () => {
+    const reload = vi.fn(); setReload(reload)
+    const bind = vi.fn(() => () => {})
+    startPage(mk(7, { js: 'var b=1' }), actions, bind); await tick()
+    startPage(mk(7, { js: 'var b=1' }), actions, bind); await tick()
+    expect(reload).not.toHaveBeenCalled()
+    // js_files changed (new URL version); scripts are not loaded here, the reload fires after the loads settle
+    const p = mk(7, { js: 'var b=1', js_files: ['/static/v2/a.js'] })
+    startPage(p, actions, bind)
+    await tick()
+    document.head.querySelector('script')?.dispatchEvent(new Event('load'))
+    await tick()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+})

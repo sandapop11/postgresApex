@@ -23,6 +23,7 @@ beforeEach(() => {
     if (url.endsWith('/me') || url.endsWith('/login')) return json(me)
     if (url.endsWith('/logout')) return json({ ok: true })
     if (url.endsWith('/nav')) return json([])
+    if (url.endsWith('/assets')) return json({ css_files: [], js_files: [], css: '', js: '', files: { app: '', workspace: '' } })
     return json(home)
   })
   vi.stubGlobal('fetch', fetchMock)
