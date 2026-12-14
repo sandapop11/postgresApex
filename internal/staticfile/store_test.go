@@ -2,6 +2,7 @@ package staticfile_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,6 +96,23 @@ func TestScopesIsolated(t *testing.T) {
 		m, err := staticfile.Metas(ctx, tdb.Admin, ws, app)
 		if err != nil || len(m) != 1 || m[0].Path != "x.css" {
 			t.Fatalf("app %d: %v %+v", app, err, m)
+		}
+	}
+}
+
+// A workspace import that breaks both a css_files and a js_files reference
+// always reports css_files first (lists are checked in a fixed order).
+func TestImportWorkspaceRefErrorOrderStable(t *testing.T) {
+	tdb, ws := setupWS(t)
+	ctx := context.Background()
+	if _, err := tdb.Admin.Exec(ctx, `insert into apx.app(id, workspace_id, alias, name, css_files, js_files)
+		values (100, $1, 'x', 'x', '["#WORKSPACE_FILES#a.css"]', '["#WORKSPACE_FILES#b.js"]')`, ws); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30; i++ {
+		err := staticfile.ImportWorkspace(ctx, tdb.Admin, "demo", nil)
+		if err == nil || !strings.Contains(err.Error(), "css_files[0]") {
+			t.Fatalf("try %d: %v", i, err)
 		}
 	}
 }

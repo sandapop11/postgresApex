@@ -176,8 +176,12 @@ func ImportWorkspaceCounts(ctx context.Context, admin *pgxpool.Pool, workspace s
 func checkWorkspaceRefs(ctx context.Context, tx pgx.Tx, wsID int64, have map[string]bool) error {
 	type lists struct{ css, js []string }
 	check := func(where string, appID int, l lists) error {
-		for key, list := range map[string][]string{"css_files": l.css, "js_files": l.js} {
-			for i, e := range list {
+		for _, kl := range []struct {
+			key  string
+			list []string
+		}{{"css_files", l.css}, {"js_files", l.js}} {
+			key := kl.key
+			for i, e := range kl.list {
 				r, err := ParseRef(e)
 				if err != nil || r.Scope != "workspace" || have[r.Path] {
 					continue
