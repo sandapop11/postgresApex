@@ -75,3 +75,11 @@ func TestVersion(t *testing.T) {
 		t.Fatal("order dependent")
 	}
 }
+
+func TestCheckPathRejectsSkippedNames(t *testing.T) {
+	for _, p := range []string{".x.css", "img/.cache/a.png", "a.css~", "~a.css", "d~/a.css"} {
+		if err := CheckPath(p); err == nil {
+			t.Errorf("CheckPath(%q) accepted", p)
+		}
+	}
+}

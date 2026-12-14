@@ -64,6 +64,9 @@ func CheckPath(p string) error {
 		if seg == "" || seg == "." || seg == ".." {
 			return fmt.Errorf("file path %q has an empty, . or .. segment", p)
 		}
+		if Skip(seg) {
+			return fmt.Errorf("file path %q: names starting with . or ~ or ending with ~ are ignored as hidden/temp files", p)
+		}
 		for i := 0; i < len(seg); i++ {
 			if !validSegChar(seg[i]) {
 				return fmt.Errorf("file path %q: only letters, digits, . _ - are allowed in names (no spaces or non-ASCII)", p)

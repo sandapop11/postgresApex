@@ -29,7 +29,9 @@ import (
 const devDebounce = 300 * time.Millisecond
 
 // dev runs `apx serve` in dev mode (APX_DEV=1) and re-imports the app in
-// dir into workspace ws whenever its YAML changes. After a successful
+// dir into workspace ws whenever its YAML or anything below dir/static
+// changes; with a non-empty filesDir (--workspace-files) the workspace static
+// files in that directory are watched and imported too. After a successful
 // import the app's cache entry is dropped (the metadata triggers' NOTIFY
 // does the same, asynchronously) and SSE clients of /api/dev/events get
 // "reload"; a failed import is printed and sent as "error", with no reload.
@@ -83,7 +85,6 @@ func dev(ctx context.Context, cfg config.Config, ws, dir, filesDir string) error
 			fd := &appdir.FilesDir{
 				Path: filesDir, Workspace: ws, Admin: admin,
 				OnImport: func() {
-					cache.InvalidateAll()
 					fmt.Printf("apx dev: imported workspace files into %s\n", ws)
 					events.Publish("reload", "")
 				},

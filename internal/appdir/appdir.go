@@ -113,14 +113,6 @@ func (d *Dir) Update(ctx context.Context, fn func(l *yamlio.Loaded) ([]FileChang
 	if err != nil {
 		return err
 	}
-	if d.last == (snap{}) {
-		// Nothing imported yet: record the static digest too, otherwise
-		// the next Reimport would re-import our own write.
-		if full, _, err := d.snapshot(); err == nil {
-			sum = full.yaml
-			d.last = full
-		}
-	}
 	d.last.yaml = sum
 	if d.OnImport != nil {
 		d.OnImport(app.ID)
@@ -183,7 +175,16 @@ func mergeFiles(cur []staticfile.File, changes []FileChange) ([]staticfile.File,
 	for _, f := range cur {
 		m[f.Path] = f
 	}
+	seen := make(map[string]string, len(changes))
 	for _, c := range changes {
+		key := strings.ToLower(c.Path)
+		if prev, dup := seen[key]; dup {
+			if prev == c.Path {
+				return nil, fmt.Errorf("file %q appears more than once in one change set", c.Path)
+			}
+			return nil, fmt.Errorf("files %q and %q differ only in case", prev, c.Path)
+		}
+		seen[key] = c.Path
 		if c.Data == nil {
 			if err := staticfile.CheckPath(c.Path); err != nil {
 				return nil, err

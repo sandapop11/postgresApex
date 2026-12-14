@@ -88,6 +88,9 @@ func setTitle(l *yamlio.Loaded, title string) ([]appdir.FileChange, *meta.App, e
 func TestUpdateImportsThenWrites(t *testing.T) {
 	d, tdb, n := setup(t)
 	ctx := context.Background()
+	if err := d.Reimport(ctx); err != nil { // startup import, as in apx dev
+		t.Fatal(err)
+	}
 	err := d.Update(ctx, func(l *yamlio.Loaded) ([]appdir.FileChange, *meta.App, error) {
 		return setTitle(l, "Changed")
 	})
@@ -388,4 +391,66 @@ func TestFilesDirUpdate(t *testing.T) {
 	if err := f.Update(ctx, []appdir.FileChange{{Path: "bad name.css", Data: []byte("x")}}); err == nil {
 		t.Fatal("bad name accepted")
 	}
+}
+
+func TestUpdateStaticRejectsSkippedAndDuplicates(t *testing.T) {
+	d, _, _ := setup(t)
+	ctx := context.Background()
+	for _, p := range []string{".x.css", "img/.cache/a.png", "a.css~"} {
+		if err := d.UpdateStatic(ctx, []appdir.FileChange{{Path: p, Data: []byte("x")}}); err == nil {
+			t.Fatalf("path %q accepted", p)
+		}
+	}
+	for _, ch := range [][]appdir.FileChange{
+		{{Path: "a.css", Data: []byte("1")}, {Path: "a.css", Data: []byte("2")}},
+		{{Path: "a.css", Data: []byte("1")}, {Path: "A.css", Data: []byte("2")}},
+	} {
+		if err := d.UpdateStatic(ctx, ch); err == nil {
+			t.Fatalf("duplicate changes %v accepted", ch)
+		}
+	}
+	f := &appdir.FilesDir{Path: t.TempDir(), Workspace: "demo", Admin: d.Admin}
+	if err := f.Update(ctx, []appdir.FileChange{{Path: ".hidden.css", Data: []byte("x")}}); err == nil {
+		t.Fatal("hidden workspace file accepted")
+	}
+}
+
+// A failed startup Reimport must not let a YAML-only Update hide static files.
+func TestUpdateAfterFailedReimportStillImportsStatic(t *testing.T) {
+	d, tdb, _ := setup(t)
+	ctx := context.Background()
+	if err := os.MkdirAll(filepath.Join(d.Path, "static"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d.Path, "static", "a.css"), []byte("a{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appPath := filepath.Join(d.Path, "app.yaml")
+	good, err := os.ReadFile(appPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// css_files entry naming a missing file makes the import fail.
+	if err := os.WriteFile(appPath, append([]byte("css_files:\n  - \"#APP_FILES#missing.css\"\n"), good...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Reimport(ctx); err == nil {
+		t.Fatal("expected failing Reimport")
+	}
+	if err := os.WriteFile(appPath, good, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Update(ctx, setTitle2); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Reimport(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := countFiles(t, tdb, appFilesQ); n != 1 {
+		t.Fatalf("db static rows = %d, want 1", n)
+	}
+}
+
+func setTitle2(l *yamlio.Loaded) ([]appdir.FileChange, *meta.App, error) {
+	return setTitle(l, "Changed")
 }
