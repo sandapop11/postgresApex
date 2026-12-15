@@ -255,6 +255,24 @@ template itself is HTML, but the substituted `#COL#` / `&ITEM.` values are
 always HTML-escaped (like a static region with `raw_html: true`); a value is
 never inserted as raw HTML.
 
+Items and buttons sit in a region's body by default: items in its grid,
+buttons in a strip below its content. Give one a `position` to place it in a
+bar above (`top_left`, `top_center`, `top_right`, under the region title) or
+below (`bottom_left`, `bottom_center`, `bottom_right`, after paging and
+child regions) the region content, for example a search field and an Add
+button above a report:
+
+```yaml
+items:
+  - {name: P2_SEARCH, type: text, label: Search, region_static_id: orders, position: top_left}
+buttons:
+  - {static_id: ADD, label: Add order, region_static_id: orders, position: top_right, action: redirect, target: {page: 4}}
+```
+
+Several components in one slot show in `seq` order. In the builder's page
+designer, select a region (or start dragging an item or button) to see its six
+slot placeholders and drop onto one, or set Position in the property panel.
+
 Print templates (`print_templates` in `app.yaml`) have `data_sql` (binds
 `:ITEM` from the URL parameters and the session), `template_html` (Go
 `html/template` with `.Rows`, `.Row`, `.Params`, `.Today` and the functions

@@ -67,6 +67,14 @@ func Validate(app *meta.App) error {
 			if it.ColSpan < 0 || it.ColSpan > 12 {
 				return fmt.Errorf("page %d: item %s: col_span must be 0-12", p.No, it.Name)
 			}
+			if !meta.ValidPosition(it.Position) {
+				return fmt.Errorf("page %d: item %s: position %q must be empty or one of %s", p.No, it.Name, it.Position, strings.Join(meta.SlotPositions, ", "))
+			}
+		}
+		for _, bt := range p.Buttons {
+			if !meta.ValidPosition(bt.Position) {
+				return fmt.Errorf("page %d: button %s: position %q must be empty or one of %s", p.No, bt.StaticID, bt.Position, strings.Join(meta.SlotPositions, ", "))
+			}
 		}
 	}
 	return nil
@@ -390,17 +398,18 @@ func writeApp(ctx context.Context, tx pgx.Tx, wsID int64, app *meta.App) error {
 		}
 		for _, it := range p.Items {
 			b.exec(`insert into apx.item(app_id, page_no, name, seq, region_static_id, type, label, source_type, source,
-					default_value, lov_name, required, format, settings, condition, auth_key, col_span, new_row)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+					default_value, lov_name, required, format, settings, condition, auth_key, col_span, new_row, position)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
 				app.ID, p.No, it.Name, it.Seq, it.RegionStaticID, it.Type, it.Label, it.SourceType, it.Source,
-				it.DefaultValue, it.LOVName, it.Required, it.Format, it.Settings, it.Condition, it.AuthKey, it.ColSpan, it.NewRow)
+				it.DefaultValue, it.LOVName, it.Required, it.Format, it.Settings, it.Condition, it.AuthKey, it.ColSpan, it.NewRow,
+				it.Position)
 		}
 		for _, bt := range p.Buttons {
 			b.exec(`insert into apx.button(app_id, page_no, static_id, seq, region_static_id, label, action, target,
-					hot, condition, auth_key)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+					hot, condition, auth_key, position)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 				app.ID, p.No, bt.StaticID, bt.Seq, bt.RegionStaticID, bt.Label, bt.Action, bt.Target,
-				bt.Hot, bt.Condition, bt.AuthKey)
+				bt.Hot, bt.Condition, bt.AuthKey, bt.Position)
 		}
 		for _, pr := range p.Processes {
 			b.exec(`insert into apx.process(app_id, page_no, static_id, seq, point, type, settings, condition,

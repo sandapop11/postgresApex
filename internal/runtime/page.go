@@ -83,6 +83,7 @@ type ClientItem struct {
 	LOV            []meta.LOVRow  `json:"lov,omitempty"`
 	ColSpan        int            `json:"col_span,omitempty"`
 	NewRow         bool           `json:"new_row,omitempty"`
+	Position       string         `json:"position,omitempty"`
 }
 
 type ClientButton struct {
@@ -93,6 +94,7 @@ type ClientButton struct {
 	Action         string    `json:"action"`
 	Target         *meta.Nav `json:"target,omitempty"`
 	Hot            bool      `json:"hot,omitempty"`
+	Position       string    `json:"position,omitempty"`
 }
 
 type ClientDA struct {
@@ -481,7 +483,8 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 		}
 		ci := ClientItem{Name: it.Name, Seq: it.Seq, RegionStaticID: it.RegionStaticID, Type: it.Type,
 			Label: it.Label, DefaultValue: it.DefaultValue, LOVName: it.LOVName, Required: it.Required,
-			Format: it.Format, Settings: clientSettings(it.Settings), ColSpan: it.ColSpan, NewRow: it.NewRow}
+			Format: it.Format, Settings: clientSettings(it.Settings), ColSpan: it.ColSpan, NewRow: it.NewRow,
+			Position: it.Position}
 		if l := p.app.LOVs[it.LOVName]; l != nil && l.Type == "static" {
 			ci.LOV = l.StaticValues
 		}
@@ -492,7 +495,8 @@ func (p *pageCtx) clientPage(ctx context.Context, tx pgx.Tx) (*ClientPage, error
 	for _, b := range p.page.Buttons {
 		if vis.buttons[b.StaticID] {
 			cp.Buttons = append(cp.Buttons, ClientButton{StaticID: b.StaticID, Seq: b.Seq,
-				RegionStaticID: b.RegionStaticID, Label: b.Label, Action: b.Action, Target: b.Target, Hot: b.Hot})
+				RegionStaticID: b.RegionStaticID, Label: b.Label, Action: b.Action, Target: b.Target, Hot: b.Hot,
+				Position: b.Position})
 		}
 	}
 

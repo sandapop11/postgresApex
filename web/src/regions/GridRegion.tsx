@@ -43,7 +43,7 @@ function toInputs(filters: Filter[]): Record<string, FilterInput> {
 }
 
 /** Server-sorted/filtered table. settings: {page_size, export}. */
-export function GridRegion({ region, children }: RegionProps) {
+export function GridRegion({ region, children, top }: RegionProps) {
   const { ws, app, pageNo, getValues } = usePage()
   const qc = useQueryClient()
   const size = pageSizeOf(region)
@@ -139,6 +139,7 @@ export function GridRegion({ region, children }: RegionProps) {
   return (
     <Paper withBorder p="md">
       {region.title && <Title order={4} mb="xs">{region.title}</Title>}
+      {top}
       <Group mb="sm" gap="xs" align="flex-end" wrap="wrap">
         <Select aria-label="Saved views" placeholder="Saved views" size="xs" w={160} clearable
           data={(views.data ?? []).map((v) => v.name)} value={selected} onChange={applyView} />

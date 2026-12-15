@@ -168,6 +168,25 @@ type Item struct {
 	AuthKey        string         `json:"auth_key" yaml:"auth_key,omitempty" db:"auth_key"`
 	ColSpan        int            `json:"col_span" yaml:"col_span,omitempty" db:"col_span"`
 	NewRow         bool           `json:"new_row" yaml:"new_row,omitempty" db:"new_row"`
+	// Position is the region slot the item sits in: "" (the body grid) or one of SlotPositions.
+	Position string `json:"position" yaml:"position,omitempty" db:"position"`
+}
+
+// SlotPositions are the places an item or button can sit in its region besides the body: bars above and
+// below the region content, each with a left, center and right cell.
+var SlotPositions = []string{"top_left", "top_center", "top_right", "bottom_left", "bottom_center", "bottom_right"}
+
+// ValidPosition reports whether p is "" (the body) or one of SlotPositions.
+func ValidPosition(p string) bool {
+	if p == "" {
+		return true
+	}
+	for _, s := range SlotPositions {
+		if s == p {
+			return true
+		}
+	}
+	return false
 }
 
 type Button struct {
@@ -180,6 +199,8 @@ type Button struct {
 	Hot            bool       `json:"hot" yaml:"hot,omitempty" db:"hot"`
 	Condition      *Condition `json:"condition" yaml:"condition,omitempty" db:"condition"`
 	AuthKey        string     `json:"auth_key" yaml:"auth_key,omitempty" db:"auth_key"`
+	// Position is the region slot the button sits in: "" (the strip below the content) or one of SlotPositions.
+	Position string `json:"position" yaml:"position,omitempty" db:"position"`
 }
 
 type Process struct {

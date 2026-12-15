@@ -141,6 +141,34 @@ describe('designerReducer', () => {
     })
   })
 
+  describe('slot positions', () => {
+    const inGroup = (s: DesignerState, region: string, position: string) =>
+      s.page.buttons!.filter((b) => b.region_static_id === region && (b.position ?? '') === position)
+        .sort((a, b) => a.seq! - b.seq!).map((b) => [b.static_id, b.seq])
+
+    it('add puts a button in the slot and orders it among that slot only', () => {
+      let s = designerReducer(fresh(), { type: 'add', kind: 'button', componentType: 'redirect', regionId: 'r1', position: 'top_right' })
+      expect(s.page.buttons!.find((b) => b.static_id === 'BUTTON1')).toMatchObject({ region_static_id: 'r1', position: 'top_right', seq: 10 })
+      s = designerReducer(s, { type: 'add', kind: 'button', componentType: 'submit', regionId: 'r1', position: 'top_right', index: 0 })
+      expect(inGroup(s, 'r1', 'top_right')).toEqual([['BUTTON2', 10], ['BUTTON1', 20]])
+      expect(inGroup(s, 'r1', '')).toEqual([['b1', 10]]) // body untouched
+    })
+
+    it('add without a position leaves the key off', () => {
+      const s = designerReducer(fresh(), { type: 'add', kind: 'item', componentType: 'text', regionId: 'r1', position: '' })
+      expect(s.page.items!.at(-1)).not.toHaveProperty('position')
+    })
+
+    it('move into a slot sets the position; back to the body removes it', () => {
+      let s = designerReducer(fresh(), { type: 'move', kind: 'button', id: 'b1', regionId: 'r1', index: 0, position: 'bottom_left' })
+      expect(s.page.buttons!.find((b) => b.static_id === 'b1')!.position).toBe('bottom_left')
+      s = designerReducer(s, { type: 'move', kind: 'item', id: 'P3_C', regionId: 'r1', index: 0, position: 'top_left' })
+      expect(s.page.items!.find((i) => i.name === 'P3_C')).toMatchObject({ region_static_id: 'r1', position: 'top_left', seq: 10 })
+      s = designerReducer(s, { type: 'move', kind: 'button', id: 'b1', regionId: 'r1', index: 9999, position: '' })
+      expect(s.page.buttons!.find((b) => b.static_id === 'b1')).not.toHaveProperty('position')
+    })
+  })
+
   describe('move', () => {
     it('moves an item across regions and renumbers seq of the target', () => {
       const s = designerReducer(fresh(), { type: 'move', kind: 'item', id: 'P3_A', regionId: 'r2', index: 0 })

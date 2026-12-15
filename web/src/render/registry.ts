@@ -5,6 +5,8 @@ export interface RegionProps {
   region: ClientRegion
   /** Rendered child regions (those with parent_static_id = this region). */
   children?: React.ReactNode
+  /** The region's top slot bar (items and buttons positioned top_left/center/right); render it under the title. */
+  top?: React.ReactNode
 }
 export interface ItemProps {
   item: ClientItem

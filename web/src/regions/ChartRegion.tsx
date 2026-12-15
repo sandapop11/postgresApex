@@ -51,11 +51,12 @@ export function chartOption(settings: Record<string, unknown>, data: RegionData)
   }
 }
 
-export function ChartRegion({ region, children }: RegionProps) {
+export function ChartRegion({ region, children, top }: RegionProps) {
   const { data, error } = useRegionData(region, { limit: 1000 })
   return (
     <Paper withBorder p="md">
       {region.title && <Title order={4} mb="xs">{region.title}</Title>}
+      {top}
       {error && <Alert color="red">{error.message}</Alert>}
       {data && <ReactEChartsCore echarts={echarts} option={chartOption(region.settings, data)} style={{ height: 320 }} notMerge />}
       {children}

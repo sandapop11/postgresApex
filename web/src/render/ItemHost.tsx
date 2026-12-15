@@ -3,6 +3,7 @@ import type { ClientItem, ClientRegion } from '../api/types'
 import { layoutItems } from './itemLayout'
 import { usePage } from './PageView'
 import { getItem } from './registry'
+import { inSlot } from './slots'
 
 // These render their own label next to the control.
 const INLINE_LABEL = new Set(['checkbox', 'switch'])
@@ -29,11 +30,14 @@ export function ItemHost({ item }: { item: ClientItem }) {
   )
 }
 
-/** The items of one region in a grid (region settings.columns, default 2); null when it has none to show. */
+/**
+ * The body items of one region in a grid (region settings.columns, default 2); null when it has none to show.
+ * Items with a slot position render in RegionSlotBar instead.
+ */
 export function RegionItems({ region }: { region: ClientRegion }) {
   const { page, hidden } = usePage()
   const items = page.items
-    .filter((i) => i.region_static_id === region.static_id && i.type !== 'hidden' && !hidden.has(i.name))
+    .filter((i) => i.region_static_id === region.static_id && i.type !== 'hidden' && !hidden.has(i.name) && !inSlot(i))
     .sort((a, b) => a.seq - b.seq)
   if (items.length === 0) return null
   const n = Number(region.settings.columns)

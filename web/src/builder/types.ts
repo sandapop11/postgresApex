@@ -59,6 +59,7 @@ export interface Item {
   auth_key?: string
   col_span?: number
   new_row?: boolean
+  position?: string
 }
 
 export interface Button {
@@ -71,6 +72,7 @@ export interface Button {
   hot?: boolean
   condition?: Condition | null
   auth_key?: string
+  position?: string
 }
 
 export interface Process {

@@ -10,8 +10,7 @@ regions:
     source_type: none
     settings:
       raw_html: true
-      template: |-
-        <div class="apx-demo-brand"><img src="#APP_FILES#img/logo.png" alt="APX demo ERP logo"><strong>APX demo ERP</strong></div>
+      template: <div class="apx-demo-brand"><img src="#APP_FILES#img/logo.png" alt="APX demo ERP logo"><strong>APX demo ERP</strong></div>
   - static_id: welcome
     seq: 10
     type: static
@@ -64,6 +63,14 @@ items:
     region_static_id: welcome
     type: password
     source_type: none
+buttons:
+  - static_id: BUTTON1
+    seq: 10
+    region_static_id: region1
+    label: dfddd
+    action: submit
+    hot: true
+    position: bottom_center
 computations:
   - static_id: computation1
     seq: 10

@@ -495,3 +495,49 @@ func TestWorkspaceFileRefChecked(t *testing.T) {
 		t.Fatalf("%q %v", b, err)
 	}
 }
+
+func TestSlotPositionRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	tdb := setup(t)
+	page := "no: 1\nregions:\n  - {static_id: r, type: report}\n" +
+		"items:\n  - {name: P1_A, type: text, region_static_id: r, position: top_left}\n  - {name: P1_B, type: text, region_static_id: r}\n" +
+		"buttons:\n  - {static_id: ADD, region_static_id: r, position: top_right}\n  - {static_id: OK, region_static_id: r}\n"
+	if _, err := yamlio.ImportDir(ctx, tdb.Admin, "demo", writeApp(t, page)); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := yamlio.ExportDir(ctx, tdb.Admin, "demo", 200, out); err != nil {
+		t.Fatal(err)
+	}
+	app, err := yamlio.ReadDir(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := app.Pages[1]
+	if p.Items[0].Position != "top_left" || p.Items[1].Position != "" {
+		t.Fatalf("items = %+v", p.Items)
+	}
+	if p.Buttons[0].Position != "top_right" || p.Buttons[1].Position != "" {
+		t.Fatalf("buttons = %+v", p.Buttons)
+	}
+	files, _ := filepath.Glob(filepath.Join(out, "pages", "*.yaml"))
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "position"); n != 2 {
+		t.Fatalf("position appears %d times in export, want 2:\n%s", n, raw)
+	}
+}
+
+func TestSlotPositionValidated(t *testing.T) {
+	for _, page := range []string{
+		"no: 1\nitems:\n  - {name: P1_A, type: text, position: middle}\n",
+		"no: 1\nbuttons:\n  - {static_id: OK, position: top}\n",
+	} {
+		_, err := yamlio.ReadDir(writeApp(t, page))
+		if err == nil || !strings.Contains(err.Error(), "position") {
+			t.Errorf("%q: err = %v", page, err)
+		}
+	}
+}

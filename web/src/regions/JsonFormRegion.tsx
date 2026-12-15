@@ -19,7 +19,7 @@ function parse(s: string | undefined): Record<string, unknown> {
  * JSON-schema form bound to one item (settings.item): the item holds the document as a JSON string, so a normal
  * form_dml process saves it to a jsonb column. Schema validation errors block page submit (pre-submit validator).
  */
-export function JsonFormRegion({ region, children }: RegionProps) {
+export function JsonFormRegion({ region, children, top }: RegionProps) {
   const { ws, app, pageNo, values, getValues, setValue, registerPreSubmit, instance } = usePage()
   const item = String(region.settings.item ?? '')
   // The schema may bind page items (read at fetch time, not part of the key, except the document itself):
@@ -54,6 +54,7 @@ export function JsonFormRegion({ region, children }: RegionProps) {
   return (
     <Paper withBorder p="md">
       {region.title && <Title order={4} mb="xs">{region.title}</Title>}
+      {top}
       {q.isPending && <Loader size="sm" />}
       {q.isError && <Alert color="red" role="alert">{q.error instanceof Error ? q.error.message : String(q.error)}</Alert>}
       {q.data && (

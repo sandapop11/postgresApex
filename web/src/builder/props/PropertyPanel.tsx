@@ -1,6 +1,7 @@
 import { useEffect, useState, type Dispatch } from 'react'
 import { Checkbox, Code, Input, NativeSelect, NumberInput, Stack, Text, Textarea, TextInput } from '@mantine/core'
 import { SqlEditor } from '../editors/SqlEditor'
+import { POSITION_CHOICES } from '../../render/slots'
 import { CodeField } from './CodeField'
 import { FileListField } from './FileListField'
 import type { DesignerAction, DesignerState, Kind, Sel } from '../state/designer'
@@ -149,6 +150,9 @@ function FieldEditor({ field, value, commit, ctx }: { field: Field; value: unkno
       return <Checkbox label={label} checked={value === undefined ? field.default === true : value === true} onChange={(e) => commit(e.currentTarget.checked)} />
     case 'select':
       return <NativeSelect label={label} data={(field.options ?? []).concat(text && !field.options?.includes(text) ? [text] : [])} value={text} onChange={(e) => commit(e.currentTarget.value || undefined)} />
+    case 'position':
+      return <NativeSelect label={label} data={POSITION_CHOICES.concat(text && !POSITION_CHOICES.some((c) => c.value === text) ? [{ value: text, label: text }] : [])}
+        value={text} onChange={(e) => commit(e.currentTarget.value || undefined)} />
     case 'span':
       return <NativeSelect label={label} data={[{ value: '', label: 'default' }, ...Array.from({ length: 12 }, (_, i) => String(i + 1))]} value={text}
         onChange={(e) => commit(e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value))} />

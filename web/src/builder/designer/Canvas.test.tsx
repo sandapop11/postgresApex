@@ -46,7 +46,7 @@ const act = (data: object) => ({ data: { current: data } }) as never
 describe('dropAction', () => {
   it('uses the target index only for same-kind drops', () => {
     const onItem = act({ regionId: 'form', index: 2, kind: 'item' })
-    expect(dropAction(act({ from: 'canvas', kind: 'item', id: 'A' }), onItem)).toEqual({ type: 'move', kind: 'item', id: 'A', regionId: 'form', index: 2 })
+    expect(dropAction(act({ from: 'canvas', kind: 'item', id: 'A' }), onItem)).toEqual({ type: 'move', kind: 'item', id: 'A', regionId: 'form', index: 2, position: '' })
     expect(dropAction(act({ from: 'canvas', kind: 'region', id: 'r' }), onItem)).toEqual({ type: 'move', kind: 'region', id: 'r', regionId: 'form', index: 9999 })
     expect(dropAction(act({ from: 'canvas', kind: 'item', id: 'A' }), act({ regionId: 'form', index: 0, kind: 'button' })))
       .toMatchObject({ index: 9999 })
@@ -58,5 +58,53 @@ describe('dropAction', () => {
   it('rejects items and buttons at the page root', () => {
     expect(dropAction(act({ from: 'palette', kind: 'item', type: 'text' }), act({ regionId: '' }))).toBeNull()
     expect(dropAction(act({ from: 'canvas', kind: 'button', id: 'GO' }), act({ regionId: '' }))).toBeNull()
+  })
+})
+
+describe('slots', () => {
+  const slotted: Page = {
+    no: 1,
+    regions: [{ static_id: 'rep', seq: 10, type: 'report' }, { static_id: 'plain', seq: 20, type: 'static' }],
+    items: [{ name: 'Q', seq: 10, type: 'text', region_static_id: 'rep', position: 'top_left' }],
+    buttons: [
+      { static_id: 'ADD', seq: 10, region_static_id: 'rep', label: 'Add', position: 'top_right' },
+      { static_id: 'NEXT', seq: 20, region_static_id: 'rep', label: 'Next', position: 'bottom_right' },
+      { static_id: 'OK', seq: 30, region_static_id: 'rep', label: 'OK' },
+    ],
+  }
+  const show = (selected: { kind: 'region'; id: string } | null = null) => render(
+    <MantineProvider>
+      <DndContext><Canvas page={slotted} selected={selected} dispatch={vi.fn()} /></DndContext>
+    </MantineProvider>,
+  )
+
+  it('shows positioned items and buttons in their slot cells, the rest in the body', () => {
+    show()
+    expect(screen.getByTestId('slot-top_left-rep').contains(screen.getByTestId('item-Q'))).toBe(true)
+    expect(screen.getByTestId('slot-top_right-rep').contains(screen.getByTestId('button-ADD'))).toBe(true)
+    expect(screen.getByTestId('slot-bottom_right-rep').contains(screen.getByTestId('button-NEXT'))).toBe(true)
+    expect(screen.getByTestId('buttons-rep').contains(screen.getByTestId('button-OK'))).toBe(true)
+    expect(screen.getByTestId('slot-top_center-rep').textContent).toBe('Top center') // empty cell shows its name
+    // A region with nothing slotted hides its bars until selected.
+    expect(screen.queryByTestId('slots-top-plain')).toBeNull()
+  })
+
+  it('a selected region shows all six slot placeholders', () => {
+    show({ kind: 'region', id: 'plain' })
+    for (const p of ['top_left', 'top_center', 'top_right', 'bottom_left', 'bottom_center', 'bottom_right']) {
+      expect(screen.getByTestId(`slot-${p}-plain`)).toBeTruthy()
+    }
+  })
+
+  it('a drop on a slot or a slotted component takes its position; on the region body clears it', () => {
+    const onSlot = act({ regionId: 'rep', position: 'bottom_center' })
+    expect(dropAction(act({ from: 'palette', kind: 'button', type: 'redirect' }), onSlot))
+      .toEqual({ type: 'add', kind: 'button', componentType: 'redirect', regionId: 'rep', index: undefined, position: 'bottom_center' })
+    expect(dropAction(act({ from: 'canvas', kind: 'item', id: 'Q' }), act({ regionId: 'rep', index: 0, kind: 'item', position: 'top_right' })))
+      .toEqual({ type: 'move', kind: 'item', id: 'Q', regionId: 'rep', index: 0, position: 'top_right' })
+    expect(dropAction(act({ from: 'canvas', kind: 'button', id: 'ADD' }), act({ regionId: 'rep' })))
+      .toEqual({ type: 'move', kind: 'button', id: 'ADD', regionId: 'rep', index: 9999, position: '' })
+    expect(dropAction(act({ from: 'canvas', kind: 'region', id: 'plain' }), onSlot))
+      .toEqual({ type: 'move', kind: 'region', id: 'plain', regionId: 'rep', index: 9999 })
   })
 })

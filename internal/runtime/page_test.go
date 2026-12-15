@@ -61,6 +61,9 @@ func TestRenderFormFetch(t *testing.T) {
 	if karat.ColSpan != 4 || !karat.NewRow {
 		t.Fatalf("ClientItem layout = %d/%v, want 4/true", karat.ColSpan, karat.NewRow)
 	}
+	if karat.Position != "top_left" {
+		t.Fatalf("ClientItem position = %q, want top_left", karat.Position)
+	}
 }
 
 func TestRenderPermissions(t *testing.T) {

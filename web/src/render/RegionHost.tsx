@@ -4,12 +4,14 @@ import { Buttons } from './Buttons'
 import { RegionItems } from './ItemHost'
 import { usePage } from './PageView'
 import { RegionErrorBoundary } from './RegionErrorBoundary'
+import { RegionSlotBar } from './RegionSlots'
 import { getRegion, regionRendersItems } from './registry'
 
 /**
  * Renders one region via the registry, then (as its children) its items unless the region type lays them out
- * itself (form), its child regions nested in a grid, and its buttons. A region that throws while rendering shows
- * an error box in its place; the rest of the page keeps working.
+ * itself (form), its child regions nested in a grid, its buttons and its bottom slot bar; the top slot bar goes
+ * to the region as `top`, shown under its title. A region that throws while rendering shows an error box in its
+ * place; the rest of the page keeps working.
  */
 export function RegionHost({ region }: { region: ClientRegion }) {
   return <RegionErrorBoundary id={region.static_id}><RegionBody region={region} /></RegionErrorBoundary>
@@ -32,16 +34,19 @@ function RegionBody({ region }: { region: ClientRegion }) {
         </Grid>
       )}
       <Buttons region={region.static_id} />
+      <RegionSlotBar region={region} bar="bottom" />
     </>
   )
+  const top = <RegionSlotBar region={region} bar="top" />
   const Comp = getRegion(region.type)
   if (!Comp) {
     return (
       <Alert color="yellow" title={`Unsupported region type: ${region.type}`}>
         Region {region.static_id} cannot be displayed.
+        {top}
         {nested}
       </Alert>
     )
   }
-  return <Comp region={region}>{nested}</Comp>
+  return <Comp region={region} top={top}>{nested}</Comp>
 }

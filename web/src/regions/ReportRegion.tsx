@@ -4,13 +4,14 @@ import { CellRenderer } from './CellRenderer'
 import { pageSizeOf, usePagedRegionData } from './useRegionData'
 
 /** Read-only table with server paging. settings: {page_size}. */
-export function ReportRegion({ region, children }: RegionProps) {
+export function ReportRegion({ region, children, top }: RegionProps) {
   const size = pageSizeOf(region)
   const { data, error, pageIdx, setPageIdx, pages } = usePagedRegionData(region, size)
   const cols = data?.columns.filter((c) => !c.hidden) ?? []
   return (
     <Paper withBorder p="md">
       {region.title && <Title order={4} mb="xs">{region.title}</Title>}
+      {top}
       {error && <Alert color="red">{error.message}</Alert>}
       <Table.ScrollContainer minWidth={300}>
         <Table striped highlightOnHover>

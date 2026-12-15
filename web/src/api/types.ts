@@ -65,6 +65,8 @@ export interface ClientItem {
   lov?: LOVRow[]
   col_span?: number
   new_row?: boolean
+  /** Region slot (top_left … bottom_right); unset = the body grid. */
+  position?: string
 }
 
 export interface ClientButton {
@@ -75,6 +77,8 @@ export interface ClientButton {
   action: 'submit' | 'redirect' | 'da' | string
   target?: Nav
   hot?: boolean
+  /** Region slot (top_left … bottom_right); unset = the strip below the region content. */
+  position?: string
 }
 
 export interface ClientDA {

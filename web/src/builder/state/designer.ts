@@ -17,8 +17,10 @@ export type DesignerAction =
   | { type: 'loaded'; page: Page; hash: string }
   | { type: 'saved'; hash: string; page: Page }
   | { type: 'select'; sel: Sel | null }
-  | { type: 'add'; kind: Exclude<Kind, 'page'>; componentType: string; regionId?: string; index?: number }
-  | { type: 'move'; kind: 'region' | 'item' | 'button'; id: string; regionId: string; index: number }
+  /** position: the region slot a new item/button goes to (unset or '' = the body). */
+  | { type: 'add'; kind: Exclude<Kind, 'page'>; componentType: string; regionId?: string; index?: number; position?: string }
+  /** position: the region slot a moved item/button lands in ('' = the body); ignored for regions. */
+  | { type: 'move'; kind: 'region' | 'item' | 'button'; id: string; regionId: string; index: number; position?: string }
   | { type: 'reorder'; kind: OrderedKind; id: string; delta: -1 | 1 }
   | { type: 'update'; sel: Sel; patch: Record<string, unknown> }
   | { type: 'remove'; sel: Sel }
@@ -67,16 +69,26 @@ function renumber(ordered: Comp[]): Map<Comp, Comp> {
 }
 const bySeq = (a: Comp, b: Comp) => (a.seq ?? 0) - (b.seq ?? 0)
 
-/** Siblings of `k` under `parent`, ordered by seq, excluding the component with id `exceptId`. */
-function siblings(p: Page, k: ComponentKind, parent: string, exceptId?: string): Comp[] {
+/** Items and buttons are ordered per region slot (position; '' = the body), other kinds per parent. */
+const groupOf = (c: Comp, k: ComponentKind) =>
+  k === 'item' || k === 'button' ? `${parentOf(c, k)}\u0000${(c.position as string | undefined) ?? ''}` : parentOf(c, k)
+
+/** Siblings of `k` in `group` (see groupOf), ordered by seq, excluding the component with id `exceptId`. */
+function siblings(p: Page, k: ComponentKind, group: string, exceptId?: string): Comp[] {
   return list(p, k)
-    .filter((c) => getId(c, k) !== exceptId && (!parentField(k) || parentOf(c, k) === parent))
+    .filter((c) => getId(c, k) !== exceptId && (!parentField(k) || groupOf(c, k) === group))
     .sort(bySeq)
+}
+
+/** Sets or (for '' / undefined) removes an item's or button's position. */
+function withPosition(c: Comp, position: string | undefined): Comp {
+  const { position: _old, ...rest } = c
+  return position ? { ...rest, position } : rest
 }
 
 /** Insert `comp` into its siblings at `index` (omitted = append) and renumber the group; `comp` must not be in `p` yet or be replaced by id. */
 function place(p: Page, k: ComponentKind, comp: Comp, index?: number): Page {
-  const sibs = siblings(p, k, parentOf(comp, k), getId(comp, k))
+  const sibs = siblings(p, k, groupOf(comp, k), getId(comp, k))
   const at = index === undefined ? sibs.length : Math.max(0, Math.min(index, sibs.length))
   const ordered = [...sibs.slice(0, at), comp, ...sibs.slice(at)]
   const re = renumber(ordered)
@@ -112,9 +124,9 @@ function buildComponent(p: Page, a: Extract<DesignerAction, { type: 'add' }>): C
     case 'region':
       return { static_id: id, type: a.componentType, ...(a.regionId ? { parent_static_id: a.regionId } : {}) }
     case 'item':
-      return { name: id, type: a.componentType, region_static_id: region }
+      return withPosition({ name: id, type: a.componentType, region_static_id: region }, a.position)
     case 'button':
-      return { static_id: id, action: a.componentType, region_static_id: region }
+      return withPosition({ static_id: id, action: a.componentType, region_static_id: region }, a.position)
     case 'process':
       return { static_id: id, type: a.componentType, point: 'submit' }
     case 'validation':
@@ -215,7 +227,8 @@ export function designerReducer(s: DesignerState, a: DesignerAction): DesignerSt
       const comp = list(s.page, a.kind).find((c) => getId(c, a.kind) === a.id)
       if (!comp) return s
       if (a.kind === 'region' && regionTree(s.page, a.id).has(a.regionId)) return s
-      const moved = { ...comp, [parentField(a.kind)!]: a.regionId }
+      let moved: Comp = { ...comp, [parentField(a.kind)!]: a.regionId }
+      if (a.kind !== 'region') moved = withPosition(moved, a.position)
       return edit(s, place(s.page, a.kind, moved, a.index))
     }
     case 'reorder': {

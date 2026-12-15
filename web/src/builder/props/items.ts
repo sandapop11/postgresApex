@@ -10,6 +10,7 @@ export const itemCommon: Field[] = [
   f('label', 'Label', 'text'),
   f('col_span', 'Column span', 'span'),
   f('new_row', 'New row', 'bool'),
+  f('position', 'Position', 'position'),
   f('source_type', 'Source type', 'select', { options: ['none', 'column', 'sql', 'static'] }),
   f('source', 'Source', 'sql'),
   f('default_value', 'Default value', 'text'),

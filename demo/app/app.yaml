@@ -1,11 +1,24 @@
 id: 100
 alias: demo
-name: Demo ERP
+name: Demo ERP6
 version: "1.0"
 home_page: 1
-css_files:
-  - "#APP_FILES#app.css"
 auth_key: Order_View
+css_files:
+  - '#APP_FILES#app.css'
+theme:
+  primary_color: grape
+  radius: md
+  header:
+    logo: '#APP_FILES#img/logo.png'
+    background: '#565ad1'
+  nav:
+    layout: side
+    width: 230
+    background: '#e6d5d5'
+    show_icons: true
+  footer:
+    text: fff
 lovs:
   craftsmen:
     type: sql
@@ -59,12 +72,6 @@ nav:
     icon: list
     target:
       page: 2
-  - static_id: nav1
-    parent_static_id: home
-    seq: 40
-    label: New entry
-    target:
-      page: 3
 print_templates:
   job_card:
     data_sql: |

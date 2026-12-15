@@ -132,3 +132,48 @@ it("uses the page payload's file bases for #APP_FILES# / #WORKSPACE_FILES#", asy
   expect(await screen.findByText('logo /static/w/demo/app/1/vNEW/x.png brand /static/w/demo/files/vNEW/b.svg')).toBeTruthy()
   expect(fileBases()).toEqual(files)
 })
+
+it('places positioned items and buttons in the slot bars above and below the region content', async () => {
+  const slotted: ClientPage = {
+    ...page,
+    regions: [
+      { static_id: 'rep', seq: 1, type: 'static', title: 'Orders', col_span: 12, settings: { template: 'BODY' } },
+      { static_id: 'odd', seq: 2, type: 'hologram', title: 'Odd', col_span: 12, settings: {} },
+    ],
+    items: [
+      { name: 'P2_SEARCH', seq: 1, region_static_id: 'rep', type: 'text', label: 'Search', settings: {}, position: 'top_left' },
+      { name: 'P2_BODY', seq: 2, region_static_id: 'rep', type: 'text', label: 'Body item', settings: {} },
+      { name: 'P2_GONE', seq: 3, region_static_id: 'rep', type: 'hidden', label: '', settings: {}, position: 'top_center' },
+    ],
+    buttons: [
+      { static_id: 'ADD', seq: 1, region_static_id: 'rep', label: 'Add', action: 'da', position: 'top_right' },
+      { static_id: 'PREV', seq: 2, region_static_id: 'rep', label: 'Prev', action: 'da', position: 'bottom_left' },
+      { static_id: 'MID', seq: 3, region_static_id: 'rep', label: 'Mid', action: 'da', position: 'bottom_center' },
+      { static_id: 'NEXT', seq: 4, region_static_id: 'rep', label: 'Next', action: 'da', position: 'bottom_right' },
+      { static_id: 'PLAIN', seq: 5, region_static_id: 'rep', label: 'Plain', action: 'da' },
+      { static_id: 'ODDB', seq: 1, region_static_id: 'odd', label: 'Odd top', action: 'da', position: 'top_center' },
+    ],
+  }
+  fetchMock.mockResolvedValue(new Response(JSON.stringify(slotted), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  renderPage()
+  const top = await screen.findByTestId('slots-top-rep')
+  const bottom = screen.getByTestId('slots-bottom-rep')
+  const cell = (id: string) => screen.getByTestId(id)
+  expect(cell('slot-top_left-rep').contains(screen.getByLabelText('Search'))).toBe(true)
+  expect(cell('slot-top_center-rep').children).toHaveLength(0) // hidden items never show
+  expect(cell('slot-top_right-rep').textContent).toBe('Add')
+  expect(cell('slot-bottom_left-rep').textContent).toBe('Prev')
+  expect(cell('slot-bottom_center-rep').textContent).toBe('Mid')
+  expect(cell('slot-bottom_right-rep').textContent).toBe('Next')
+  // The body keeps unpositioned items and buttons, each shown once; the top bar sits above the content.
+  expect(screen.getAllByLabelText('Body item')).toHaveLength(1)
+  expect(screen.getAllByLabelText('Search')).toHaveLength(1)
+  expect(screen.getAllByRole('button', { name: 'Add' })).toHaveLength(1)
+  expect(top.contains(screen.getByRole('button', { name: 'Plain' }))).toBe(false)
+  expect(bottom.contains(screen.getByRole('button', { name: 'Plain' }))).toBe(false)
+  const body = screen.getByText('BODY')
+  expect(top.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(body.compareDocumentPosition(bottom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // An unsupported region still shows its slots.
+  expect(cell('slot-top_center-odd').textContent).toBe('Odd top')
+})
